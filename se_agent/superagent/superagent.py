@@ -144,6 +144,8 @@ class _SuperAgentImpl:
         return None
 
     async def wait_idle(self) -> None:
+        # 先让已创建的 eval/worker task 获得首次调度（否则 _busy 尚未递增，会误判空闲）
+        await asyncio.sleep(0)
         while self._busy > 0 and not self._closed:
             await asyncio.sleep(0.1)
 
@@ -179,8 +181,9 @@ class _SuperAgentImpl:
                 batch = th["queue"][:]
                 th["queue"].clear()
                 decision = await self._assess(th, batch)
+                self._eval_seq += 1
                 self._eval_log.append({
-                    "id": f"e-{++self._eval_seq}",
+                    "id": f"e-{self._eval_seq}",
                     "threadKey": th["key"],
                     "triggerIds": [t["id"] for t in batch],
                     "decision": decision,
@@ -208,8 +211,9 @@ class _SuperAgentImpl:
 
     async def _accept(self, th: dict, batch: list, decision: dict) -> None:
         primary = batch[0]
+        self._ticket_seq += 1
         ticket = {
-            "id": f"t-{++self._ticket_seq}",
+            "id": f"t-{self._ticket_seq}",
             "threadKey": th["key"],
             "task": decision.get("task", primary.get("text", "")),
             "mandate": {"policyVersion": self._policy.get("version", "v0"), "actor": primary.get("actor")},

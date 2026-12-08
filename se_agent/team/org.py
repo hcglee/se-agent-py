@@ -75,13 +75,15 @@ class _OrgRunImpl:
             for round in range(1, self._max + 1):
                 if self._cancelled:
                     return self._settle("cancelled", None)
-                # 主管轮
-                prompt = self._manager_prompt(round <= self._max)
+                # 主管轮：非最后一轮正常决策（可委派可答复）；最后一轮强制直接答复
+                prompt = self._manager_prompt(round == self._max)
                 mgr_run = manager.run(prompt, {
                     "session_id": self._run_opts.get("session_id") or f"org:{self.run_id}",
                     "depth": self._run_opts.get("depth", 0),
                     "context": self._run_opts.get("context"),
                 })
+                async for ev in mgr_run:  # 主管事件冒泡到 org 事件流
+                    self._channel.push(ev)
                 mgr_result = await mgr_run
                 if mgr_result.status != "completed":
                     return self._settle("failed", None, getattr(mgr_result, "error", None))
@@ -98,6 +100,8 @@ class _OrgRunImpl:
                     "depth": self._run_opts.get("depth", 0) + 1,
                     "context": self._run_opts.get("context"),
                 })
+                async for ev in child_run:  # 下属事件冒泡到 org 事件流
+                    self._channel.push(ev)
                 child_result = await child_run
                 report = (
                     child_result.output or "(下属未产出内容)"
@@ -158,7 +162,11 @@ class _OrgRunImpl:
             tail = (
                 "请决定下一步行动，严格按以下格式输出：\n"
                 "- 需要委派下属时：@成员名 交办的任务描述（成员名须与名单一字不差）\n"
-                "- 信息足够时：直接输出给用户的最终答复（不要以 @ 开头，不要为了委派而委派）。"
+                "- 信息足够时：直接输出给用户的最终答复（不要以 @ 开头，不要为了委派而委派）。\n"
+                "判断规则（必须遵守）：\n"
+                "- 只要上面【已完成委派与汇报】为空，且用户请求涉及下属职责内的具体工作，"
+                "本轮就必须以 @成员名 开头进行委派——你没有代下属产出具体方案的权限；\n"
+                "- 只有当下属的汇报已经出现在【已完成委派与汇报】中，才允许直接输出最终答复。"
             )
         return (
             f"你是组织「{self._options['name']}」的主管，正在处理用户请求。"

@@ -33,7 +33,7 @@ async def main():
         "maxDelegations": 4,
     })
 
-    run = org.run("做一个简单的博客系统，分别请后端和前端给出设计，然后汇总。")
+    run = org.run("做一个简单的博客系统。请通过 @backend 和 @frontend 分别完成调研设计，然后基于汇报汇总。")
     await render_run(run, show_tools=False, show_role=True)   # 主管/下属发言实时流式
 
     result = await run

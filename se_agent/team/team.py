@@ -20,9 +20,14 @@ def _add_usage(*usages: Any) -> Any:
     for u in usages:
         if not u:
             continue
-        result["prompt_tokens"] += getattr(u, "prompt_tokens", u.get("prompt_tokens", 0))
-        result["completion_tokens"] += getattr(u, "completion_tokens", u.get("completion_tokens", 0))
-        result["total_tokens"] += getattr(u, "total_tokens", u.get("total_tokens", 0))
+        if isinstance(u, dict):
+            result["prompt_tokens"] += int(u.get("prompt_tokens", 0) or 0)
+            result["completion_tokens"] += int(u.get("completion_tokens", 0) or 0)
+            result["total_tokens"] += int(u.get("total_tokens", 0) or 0)
+        else:
+            result["prompt_tokens"] += int(getattr(u, "prompt_tokens", 0) or 0)
+            result["completion_tokens"] += int(getattr(u, "completion_tokens", 0) or 0)
+            result["total_tokens"] += int(getattr(u, "total_tokens", 0) or 0)
     return result if result["total_tokens"] else None
 
 

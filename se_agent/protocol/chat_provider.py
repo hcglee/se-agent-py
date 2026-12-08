@@ -99,13 +99,26 @@ def _msg_to_dict(m: ChatMessage) -> dict:
     return d
 
 
-def _schema_to_dict(s: ToolSchema) -> dict:
+def _schema_to_dict(s: Any) -> dict:
+    """tools 元素可能是 ToolSchema dict、线上格式 dict 或 Tool 对象——统一输出线上格式。"""
+    if isinstance(s, dict):
+        fn = s.get("function")
+        if fn is not None and isinstance(fn, dict):
+            return s  # 已是线上格式 {type: "function", function: {...}}
+        return {
+            "type": "function",
+            "function": {
+                "name": s.get("name"),
+                "description": s.get("description"),
+                "parameters": s.get("parameters"),
+            },
+        }
     return {
         "type": "function",
         "function": {
-            "name": s.name,
-            "description": s.description,
-            "parameters": s.parameters,
+            "name": getattr(s, "name", None),
+            "description": getattr(s, "description", None),
+            "parameters": getattr(s, "parameters", None),
         },
     }
 
@@ -120,9 +133,9 @@ def create_siliconflow_model(*, model: Optional[str] = None, **kwargs: Any) -> C
     ``SE_API_KEY`` / ``SE_MODEL`` remain generic fallbacks. No model ID or
     credential is embedded in the package.
     """
-    api_key = kwargs.pop("api_key", None) or os.environ.get("SILICONFLOW_API_KEY")
+    api_key = kwargs.pop("api_key", None) or os.environ.get("SILICONFLOW_API_KEY") or os.environ.get("SE_API_KEY")
     if not api_key:
-        raise ProtocolError("缺少 SILICONFLOW_API_KEY 环境变量")
+        raise ProtocolError("缺少 SILICONFLOW_API_KEY（或 SE_API_KEY）环境变量")
     effective_model = model or os.environ.get("SILICONFLOW_MODEL") or os.environ.get("SE_MODEL")
     if not effective_model:
         raise ProtocolError("缺少 SILICONFLOW_MODEL 环境变量")
@@ -201,7 +214,7 @@ class ChatCompletionsProvider:
         body = _build_body(req, True, self._opts.request_usage, self._opts.model, self._opts.provider_options)
         resp = await self._do_request(body, opts)
         try:
-            async for line in resp.ait_lines():
+            async for line in resp.aiter_lines():
                 if not line.strip():
                     continue
                 if line.startswith("data:"):

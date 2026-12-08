@@ -1,7 +1,7 @@
 """09 · 真实模型 SuperAgent：trigger → Router → Worker → on_reply。"""
 import asyncio
 
-from se_agent import AgentConfig, SEAgent, create_super_agent
+from se_agent import AgentConfig, SEAgent, create_siliconflow_model, create_super_agent
 
 
 def make_agent(name: str, prompt: str) -> SEAgent:

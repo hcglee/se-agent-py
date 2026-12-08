@@ -621,7 +621,7 @@ async def test_org_forward_reports_to_manager():
         ],
         "maxDelegations": 3,
     })
-    result = await org.run("设计后端系统")
+    result = await org.run("设计后端系统。请先通过 @engineer 完成技术调研，再基于汇报汇总方案。")
     assert isinstance(result.get("delegations"), list)
     assert len(result["delegations"]) >= 1
 

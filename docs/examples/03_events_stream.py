@@ -2,6 +2,7 @@
 import asyncio
 from collections import Counter
 
+from _render import render_run
 from se_agent import (
     AgentConfig,
     EventBusImpl,
@@ -42,6 +43,7 @@ async def main():
     ))
 
     run = agent.run("请调用 echo，text 设为 hi。", RunOptions(session_id="real-events"))
+    await render_run(run)               # 控制台渲染事件流
     result = await run
     if result.status != "completed":
         raise RuntimeError(f"运行失败: {result.error}")

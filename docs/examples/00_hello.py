@@ -4,17 +4,16 @@
     export SILICONFLOW_API_KEY="你的密钥"
     export SILICONFLOW_MODEL="支持 function calling 的模型 ID"
     PYTHONPATH=/workspace python3 docs/examples/00_hello.py
+
+输出样式：思考过程灰色框线包裹、正文流式、工具调用 ▶/✓ 行（见 _render.py）。
 """
 import asyncio
 
+from _render import render_run
 from se_agent import (
     AgentConfig,
-    RunCompletedEvent,
     RunOptions,
     SEAgent,
-    TextDeltaEvent,
-    ToolCallCompletedEvent,
-    ToolCallStartedEvent,
     create_siliconflow_model,
     tool,
 )
@@ -45,25 +44,15 @@ async def main():
     ))
 
     run = agent.run("请计算 23 加 19。", RunOptions(session_id="demo-real-model"))
-
-    print("=== 事件流 ===")
-    async for ev in run:
-        if isinstance(ev, TextDeltaEvent):
-            print(ev.delta, end="", flush=True)
-        elif isinstance(ev, ToolCallStartedEvent):
-            print(f"\n[工具开始] {ev.call.name}: {ev.call.arguments}")
-        elif isinstance(ev, ToolCallCompletedEvent):
-            print(f"\n[工具完成] {ev.result}")
-        elif isinstance(ev, RunCompletedEvent):
-            print(f"\n[完成] 步数={ev.steps}")
+    output = await render_run(run)      # 流式渲染：思考框 / 正文 / 工具行
 
     result = await run
     print("\n=== 最终结果 ===")
-    print(f"状态: {result.status}")
-    print(f"输出: {result.output}")
-    print(f"步数: {result.steps}")
+    print(f"状态: {result.status}，步数: {result.steps}，tokens: {result.usage.total_tokens if result.usage else 0}")
     if result.status != "completed":
         raise RuntimeError(f"Agent 运行未完成: {result.error}")
+    if "42" not in (result.output or ""):
+        raise AssertionError(f"最终输出缺少计算结果: {result.output}")
 
 
 if __name__ == "__main__":

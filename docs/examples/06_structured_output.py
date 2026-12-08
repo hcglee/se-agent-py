@@ -2,6 +2,7 @@
 import asyncio
 import json
 
+from _render import render_run
 from se_agent import AgentConfig, RunOptions, SEAgent, create_siliconflow_model
 
 
@@ -26,6 +27,7 @@ async def main():
         "张三，30 岁，喜欢爬山和读书。",
         RunOptions(schema=schema),
     )
+    await render_run(run)               # 结构化模式下模型强制调用虚拟工具，可见 ▶/✓ 工具行
     result = await run
     print(f"状态: {result.status}")
     if result.status != "completed":

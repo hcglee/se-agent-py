@@ -5,7 +5,8 @@
 """
 import asyncio
 
-from se_agent import AgentConfig, ProtocolError, SEAgent, TextDeltaEvent, create_siliconflow_model
+from _render import render_run
+from se_agent import AgentConfig, ProtocolError, SEAgent, create_siliconflow_model
 
 
 class RetryMiddleware:
@@ -61,9 +62,7 @@ async def main():
     ))
 
     run = agent.run("用一句话说明什么是中间件。")
-    async for ev in run:
-        if isinstance(ev, TextDeltaEvent):
-            print(ev.delta, end="", flush=True)
+    await render_run(run)               # 正文流式（中间件的 [Log]/[Retry] 行打在增量之间）
     result = await run
     print(f"\n最终: {result.output}")
     if result.status != "completed":

@@ -1,6 +1,7 @@
-"""08 · 真实模型 Org：主管通过 @成员名 委派并汇总。"""
+"""08 · 真实模型 Org：主管通过 @成员名 委派并汇总（委派/汇报实时流式渲染）。"""
 import asyncio
 
+from _render import render_run
 from se_agent import AgentConfig, SEAgent, create_org, create_siliconflow_model
 
 
@@ -32,14 +33,15 @@ async def main():
         "maxDelegations": 4,
     })
 
-    result = await org.run("做一个简单的博客系统，分别请后端和前端给出设计，然后汇总。")
-    print("=== 委派记录 ===")
+    run = org.run("做一个简单的博客系统，分别请后端和前端给出设计，然后汇总。")
+    await render_run(run, show_tools=False, show_role=True)   # 主管/下属发言实时流式
+
+    result = await run
+    print("\n=== 委派记录 ===")
     for item in result["delegations"]:
         print(f"[轮 {item['round']}] 委派 → {item['assignee']}: {item['task']}")
         print(f"  状态: {item['status']}")
-        print(f"  汇报: {item['report']}\n")
 
-    print(f"=== 最终方案 ===\n{result['output']}")
     if result["status"] != "completed":
         raise RuntimeError(f"Org 运行失败: {result.get('error')}")
     if not result["delegations"] or any(d["status"] != "completed" for d in result["delegations"]):

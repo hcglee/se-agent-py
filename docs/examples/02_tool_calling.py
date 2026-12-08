@@ -2,18 +2,13 @@
 
 演示：模型调工具 → 工具执行 → 结果回填 → 模型生成最终答复。
 search/read_file 是教学用本地数据工具，write_file 会写入 /tmp。
+输出样式：工具调用 ▶ 开始行 + ✓/✗ 结果行（见 _render.py）。
 """
 import asyncio
 from pathlib import Path
 
-from se_agent import (
-    AgentConfig,
-    SEAgent,
-    ToolCallCompletedEvent,
-    ToolCallStartedEvent,
-    create_siliconflow_model,
-    tool,
-)
+from _render import render_run
+from se_agent import AgentConfig, SEAgent, create_siliconflow_model, tool
 
 
 @tool
@@ -65,11 +60,7 @@ async def main():
     run = agent.run(
         "请先搜索 Python 3.13 新特性，再把搜索到的资料摘要写入 /tmp/se_report.md。"
     )
-    async for ev in run:
-        if isinstance(ev, ToolCallStartedEvent):
-            print(f"→ 调用工具: {ev.call.name} {ev.call.arguments}")
-        elif isinstance(ev, ToolCallCompletedEvent):
-            print(f"  ← 完成: {ev.result.get('content', '')[:120]}")
+    await render_run(run)               # ▶ 工具开始 / ✓ 工具完成 / 正文流式
 
     result = await run
     print(f"\n最终: {result.output}")

@@ -5,6 +5,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from _render import StreamRenderer
 from se_agent import (
     AgentConfig,
     SEAgent,
@@ -70,15 +71,16 @@ async def main():
         max_steps=5,
     ))
     run = agent.run("请计算 17 加 25。")
+    renderer = StreamRenderer()
     tool_results = []
     async for ev in run:
+        renderer.feed(ev)
         if isinstance(ev, ToolCallCompletedEvent):
             tool_results.append(ev.result)
+    renderer.close()
 
     result = await run
     print("\n=== 运行结果 ===")
-    print(f"输出: {result.output}")
-    print(f"工具结果: {tool_results}")
     if result.status != "completed":
         raise RuntimeError(f"运行失败: {result.error}")
     if not any(r.get("name") == "add" and r.get("content") == "42" for r in tool_results):

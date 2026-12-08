@@ -1,6 +1,7 @@
 """04 · 真实模型 + MemoryMiddleware：验证同 session 记忆与 session 隔离（一切皆中间件）。"""
 import asyncio
 
+from _render import render_run
 from se_agent import AgentConfig, MemoryMiddleware, RunOptions, SEAgent, create_siliconflow_model
 
 
@@ -15,18 +16,25 @@ async def main():
 
     sid = "user-42"
     print("User: 我叫张三")
-    r1 = await agent.run("我叫张三。", RunOptions(session_id=sid))
-    print(f"AI: {r1.output}\n")
+    r1_run = agent.run("我叫张三。", RunOptions(session_id=sid))
+    await render_run(r1_run)
+    r1 = await r1_run
+    print("\n")
 
     print("User: 我叫什么？")
-    r2 = await agent.run("我叫什么？", RunOptions(session_id=sid))
-    print(f"AI: {r2.output}\n")
+    r2_run = agent.run("我叫什么？", RunOptions(session_id=sid))
+    await render_run(r2_run)
+    r2 = await r2_run
+    print("\n")
     if "张三" not in (r2.output or ""):
         raise AssertionError(f"同 session 未记住名字: {r2.output}")
 
     print("--- 不同 session ---")
-    r3 = await agent.run("我叫什么？", RunOptions(session_id="user-99"))
-    print(f"AI (user-99): {r3.output}")
+    print("User: 我叫什么？")
+    r3_run = agent.run("我叫什么？", RunOptions(session_id="user-99"))
+    await render_run(r3_run)
+    r3 = await r3_run
+    print("\n")
 
 
 if __name__ == "__main__":

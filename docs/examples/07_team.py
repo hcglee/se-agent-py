@@ -1,6 +1,7 @@
-"""07 · 真实模型 Team：3 个 Agent 轮流发言。"""
+"""07 · 真实模型 Team：3 个 Agent 轮流发言（成员发言流式渲染，`── [角色] ──` 分隔）。"""
 import asyncio
 
+from _render import render_run
 from se_agent import AgentConfig, SEAgent, create_siliconflow_model, create_team
 
 
@@ -28,16 +29,15 @@ async def main():
         "maxRounds": 3,
     })
 
-    result = await team.run("设计一个 AI 笔记应用")
-    print("=== 会议记录 ===")
-    for item in result["transcript"]:
-        print(f"[轮 {item['round']}] {item['speaker']} ({item['role']}):")
-        print(f"  {item['content']}\n")
+    run = team.run("设计一个 AI 笔记应用")
+    await render_run(run, show_tools=False, show_role=True)   # 成员发言实时流式
 
-    print(f"状态: {result['status']}")
-    print(f"总轮数: {result['steps']}")
+    result = await run
+    print(f"\n状态: {result['status']}，总轮数: {result['steps']}")
     if not result["transcript"] or any(t["status"] != "completed" for t in result["transcript"]):
         raise RuntimeError(f"团队运行存在未完成发言: {result.get('error')}")
+    if len(result["transcript"]) < 3:
+        raise AssertionError(f"期望至少 3 轮发言，实际 {len(result['transcript'])}")
 
 
 if __name__ == "__main__":

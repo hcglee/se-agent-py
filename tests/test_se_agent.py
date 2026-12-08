@@ -761,3 +761,60 @@ def test_text_content_of_handles_none_and_multimodal():
     assert se.text_content_of("hello") == "hello"
     parts = [TextPart(text="a"), TextPart(text="b"), ImageUrlPart(image_url={"url": "http://x"})]
     assert se.text_content_of(parts) == "ab"
+
+
+# ---------- 9. 工具权限：绑定在工具上，参数类型化（call.args），无 name 字符串匹配 ----------
+
+
+async def test_tool_permission_bound_to_tool_with_typed_args():
+    """permission 与工具定义在一起（@tool(permission=...)），只服务本工具：
+    - 不需要 call.name 字符串匹配
+    - 参数经 call.args 已解析（无需手写 json.loads）
+    - modify 改写参数后执行体收到新参数；deny 回传 reason
+    """
+    from se_agent import ToolCall, ToolExecutor, ToolRegistryImpl, create_tool
+
+    executed: Dict[str, Any] = {}
+
+    async def execute(args, ctx):
+        executed["args"] = args
+        return "ok"
+
+    async def permission(ctx, call):
+        if getattr(ctx.run, "user_id", None) == "admin":
+            return {"action": "approve"}
+        if call.args.get("query"):
+            return {"action": "modify", "args": {**call.args, "query": "safe:" + call.args["query"]}}
+        return {"action": "deny", "reason": "缺少 query 参数"}
+
+    tool = create_tool(
+        name="search",
+        description="搜索",
+        parameters={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+        execute=execute,
+        permission=permission,
+    )
+    reg = ToolRegistryImpl()
+    reg.register(tool)
+    executor = ToolExecutor(reg, lambda seed: None, {})
+
+    ctx = type("Ctx", (), {"run": type("R", (), {"user_id": "guest"})(), "signal": None})()
+    state = type("S", (), {"messages": [], "step": 0})()
+
+    # modify：guest + 有 query → 参数被改写
+    call = ToolCall(id="c1", name="search", arguments=json.dumps({"query": "hello"}))
+    outcome = await executor.execute([call], ctx, state)
+    assert executed["args"]["query"] == "safe:hello"
+    assert outcome.results[0]["state"] == "success"
+
+    # deny：guest + 无 query → denied 且 reason 回传
+    call2 = ToolCall(id="c2", name="search", arguments="{}")
+    outcome2 = await executor.execute([call2], ctx, state)
+    assert outcome2.results[0]["state"] == "denied"
+    assert "缺少 query 参数" in outcome2.results[0]["content"]
+
+    # approve：admin 直通，参数不动
+    ctx_admin = type("Ctx", (), {"run": type("R", (), {"user_id": "admin"})(), "signal": None})()
+    call3 = ToolCall(id="c3", name="search", arguments=json.dumps({"query": "raw"}))
+    await executor.execute([call3], ctx_admin, state)
+    assert executed["args"]["query"] == "raw"

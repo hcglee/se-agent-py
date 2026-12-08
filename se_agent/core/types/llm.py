@@ -1,6 +1,7 @@
 """LLM 契约层（对齐 TS src/core/types/llm.ts）。"""
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Union
 
@@ -20,6 +21,19 @@ class ToolCall(BaseModel):
     id: str
     name: str
     arguments: str  # 保持线上格式的原始 JSON 串
+
+    @property
+    def args(self) -> Dict[str, Any]:
+        """已解析的参数 dict（权限/工具逻辑直接取参，无需手写 json.loads；非法 JSON 返回 {}）。"""
+        try:
+            parsed = json.loads(self.arguments)
+        except (ValueError, TypeError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+
+    def with_args(self, new_args: Dict[str, Any]) -> "ToolCall":
+        """返回替换参数后的新 ToolCall（modify 决策用）。"""
+        return self.model_copy(update={"arguments": json.dumps(new_args, ensure_ascii=False)})
 
 
 class TokenUsage(BaseModel):

@@ -10,23 +10,45 @@
 | **工具内 suspend** | 动态审批（要看上下文） | 工具内 `ctx.suspend()` |
 | **Guardrail 中间件** | 全局输入/输出审查 | `GuardrailMiddleware` |
 
-## 方式一：permission 函数
+## 方式一：permission 函数（与工具定义在一起）
+
+**权限跟工具走**：`@tool(permission=...)` 把权限绑定在工具定义上，权限函数只服务本工具——
+按调用方、按参数做判断，**不需要也不应该用 `call.name` 字符串匹配来区分工具**（那是把
+多个工具的权限塞进一个全局函数的反模式）。参数经 `call.args` 已经解析成 dict，**无需
+手写 `json.loads`**：
 
 ```python
-from se_agent import ExternalInputRequiredEvent, tool
+from se_agent import tool
 
 
-async def permission(ctx, call):
-    """ctx: RunContext；call: ToolCall"""
+# 场景 1：按调用方判断
+async def only_admin(ctx, call):
+    """ctx: RunContext；call: ToolCall（call.args 已解析参数）"""
     if ctx.run.user_id == "admin":
         return {"action": "approve"}
-    return {"action": "deny", "reason": "权限不足"}
+    return {"action": "deny", "reason": "仅管理员可删除用户"}
 
 
-@tool(permission=permission)
+@tool(permission=only_admin)
 async def delete_user(user_id: str) -> str:
     """删除用户。"""
     return f"已删除 {user_id}"
+
+
+# 场景 2：按参数改写（modify）——直接读写 call.args
+async def sanitize_query(ctx, call):
+    query = call.args.get("query", "")
+    if not query:
+        return {"action": "deny", "reason": "缺少 query 参数"}
+    if query.startswith("safe:"):
+        return None  # None 等同 approve
+    return {"action": "modify", "args": {**call.args, "query": "safe:" + query}}
+
+
+@tool(permission=sanitize_query)
+async def search(query: str) -> str:
+    """搜索（调用方无需感知参数被改写）。"""
+    return query
 ```
 
 三种 action：
@@ -34,10 +56,13 @@ async def delete_user(user_id: str) -> str:
 ```python
 {"action": "approve"}                          # 放行
 {"action": "deny", "reason": "原因"}            # 拒绝（reason 进 ToolResult.content）
-{"action": "modify", "args": {...}}            # 改写参数后放行
+{"action": "modify", "args": {...}}            # 用新参数放行（整份参数，非增量）
 ```
 
 工具权限函数返回 `None` 等同 approve。
+
+> 需要跨工具的通用策略（审计、限流等）不要写成 name 匹配的全局权限——用中间件的
+> `on_acting` 钩子批量拦截所有调用，工具归属仍由 registry 保证。
 
 ## 方式二：工具内 suspend
 

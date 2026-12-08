@@ -250,20 +250,17 @@ async def delete_user(user_id: str) -> str:
 
 ## 权限决策
 
-工具可以声明权限函数，在执行前拦截：
+工具可以声明权限函数，在执行前拦截。**权限与工具定义在一起**（`@tool(permission=...)`），
+权限函数只服务本工具——按调用方、按参数判断，不需要用 `call.name` 字符串匹配区分工具；
+参数经 `call.args` 已解析成 dict，无需手写 `json.loads`：
 
 ```python
-import json
-
-
 async def permission(ctx, call):
-    # ctx 是 ToolContext；call 是 ToolCall，含 name / arguments
+    # ctx 是 RunContext；call 是 ToolCall，call.args 为已解析参数 dict
     if ctx.run.user_id == "admin":
         return {"action": "approve"}
-    if call.name == "search":
-        args = json.loads(call.arguments)
-        args["query"] = "safe:" + args["query"]
-        return {"action": "modify", "args": args}
+    if call.args.get("query"):
+        return {"action": "modify", "args": {**call.args, "query": "safe:" + call.args["query"]}}
     return None
 
 

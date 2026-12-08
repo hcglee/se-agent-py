@@ -6,6 +6,21 @@ import json
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 from ..core.errors import CancelledError, PauseSignal, SEError
+from ..core.types.llm import ToolCall
+
+
+def _normalize_calls(calls: List[Any]) -> List[Any]:
+    """dict 形式的调用（raw_call 产出）统一规范化为 ToolCall：后续全程属性访问，
+    permission / modify / 事件发射拿到统一类型（ToolCall.args 已解析参数）。"""
+    out = []
+    for c in calls:
+        if isinstance(c, ToolCall):
+            out.append(c)
+        elif isinstance(c, dict):
+            out.append(ToolCall.model_validate(c))
+        else:
+            out.append(c)
+    return out
 
 
 class ExecutionOutcome:
@@ -35,6 +50,7 @@ class ToolExecutor:
         ctx: Any,
         state: Any,
     ) -> ExecutionOutcome:
+        calls = _normalize_calls(calls)
         if self._opts.get("parallel") and len(calls) > 1:
             return await self._execute_parallel(calls, ctx, state)
         return await self._execute_serial(calls, ctx, state)
@@ -286,8 +302,9 @@ class ToolExecutor:
             if action == "approve":
                 return None
             if action == "modify":
-                new_args = json.dumps(decision["args"])
-                setattr(call, "arguments", new_args)
+                new_args = decision.get("args")
+                if isinstance(new_args, dict):
+                    call.arguments = json.dumps(new_args, ensure_ascii=False)
                 return None
             if action == "deny":
                 return {

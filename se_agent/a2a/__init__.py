@@ -2,7 +2,7 @@
 
 两个方向，组合层实现、零内核改动（与 MCP 接入一致：外围互操作协议）：
 - 暴露侧 serve_a2a：本地 agent → A2A server（AgentCard 发现 + JSON-RPC/SSE 传输）
-- 消费侧 create_a2a_agent：远端 A2A agent → AgentLike 进委派树
+- 消费侧 create_a2a_agent：远端 A2A agent → AnyAgent 进委派树
 """
 from .a2a_agent import create_a2a_agent
 from .a2a_server import A2aServer, serve_a2a

@@ -1,12 +1,15 @@
 """foreign-agent：远程 Agent stub（对齐 TS src/tools/foreign-agent.ts）。
 
-Python 侧没有原生 AgentClient 实现，这里提供 createForeignAgent 工厂——
-接受用户注入的 call_fn(url, input, opts) -> str，把远程 Agent 包装成本地 Agent-like 对象。
+Python 侧没有原生 AgentClient 实现，这里提供 create_foreign_agent 工厂——
+接受用户注入的 call_fn(url, input, opts) -> str，把远程 Agent 包装成 AnyAgent
+（结构化子 Agent 协议：name + run），可进委派树 / create_agent_tool。
 """
 from __future__ import annotations
 
 from typing import Any, Callable, Optional
 import uuid
+
+from ..core.types.run import AnyAgent
 
 
 def create_foreign_agent(
@@ -15,7 +18,7 @@ def create_foreign_agent(
     url: str,
     call_fn: Callable[[str, str, Optional[dict]], Any],
     description: Optional[str] = None,
-) -> Any:
+) -> AnyAgent:
     if not description:
         description = (
             f"远程 Agent 「{name}」（{url}）的本地代理。"

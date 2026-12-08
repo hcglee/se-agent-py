@@ -76,6 +76,7 @@ from .core.types.run import (
     AgentRun,
     AgentRunResult,
     AgentState,
+    AnyAgent,
     OrchestrationStrategy,
     RunContext,
     RunInput,
@@ -196,6 +197,7 @@ __all__ = [
     # run
     "AgentConfig", "AgentRun", "AgentRunResult", "AgentState", "OrchestrationStrategy",
     "RunContext", "RunInput", "RunOptions", "RunWarning", "StepOutcome", "StrategyContext",
+    "AnyAgent",
     # runtime
     "SEAgent", "DEFAULT_HEARTBEAT_SEC", "DEFAULT_EVENT_SPILL_DIR", "ToolExecutor", "ExecutionOutcome",
     "BackgroundTaskManager", "BackgroundTaskInfo",

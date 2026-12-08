@@ -1,5 +1,5 @@
 """A2A 协议消费侧（对齐 TS src/a2a/a2a-agent.ts 的映射契约）：把远端 A2A agent 包装成
-AgentLike——远端 agent 进入委派树成为普通子节点（parentRunId 溯源、abort 级联与原生子
+AnyAgent——远端 agent 进入委派树成为普通子节点（parentRunId 溯源、abort 级联与原生子
 agent 一致）。
 
 定位：组合层适配器。裸 HTTP 适配"自己人"的任意 API（create_remote_agent /
@@ -36,7 +36,7 @@ def create_a2a_agent(options: Dict[str, Any]) -> Any:
     """连接远端 A2A agent：
 
         remote = create_a2a_agent({"baseUrl": "http://localhost:4126"})
-        org 里当作普通成员挂载（AgentLike）
+        org 里当作普通成员挂载（AnyAgent）
     """
     import httpx
 

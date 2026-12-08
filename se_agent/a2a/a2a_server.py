@@ -279,7 +279,7 @@ class _A2aHandler(BaseHTTPRequestHandler):
 def serve_a2a(options: Dict[str, Any]) -> A2aServer:
     """把本地 agent 挂为 A2A server（同步阻塞式启动后台线程；返回 A2aServer 句柄）。
 
-    options：agent（AgentLike）/ skills / card {name, description, version} /
+    options：agent（AnyAgent）/ skills / card {name, description, version} /
     port（默认 4126，传 0 用临时端口）/ host（默认 127.0.0.1）/ rest / timeout_ms。
     """
     agent = options["agent"]

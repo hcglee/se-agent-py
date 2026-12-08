@@ -54,7 +54,7 @@ def create_foreign_agent(
     url: str,
     call_fn: Callable[[str, str, Optional[dict]], Any],
     description: str | None = None,
-) -> AgentLike:
+) -> AnyAgent:
     ...
 ```
 
@@ -186,7 +186,7 @@ async def safe_call_remote(url, input, opts):
 
 ## 与 create_agent_tool 配合
 
-`create_foreign_agent` 返回的对象符合 `AgentLike` 协议（有 `name` 和 `run` 方法），所以可直接传给 `create_agent_tool`：
+`create_foreign_agent` 返回的对象符合 `AnyAgent` 协议（有 `name` 和 `run` 方法），所以可直接传给 `create_agent_tool`：
 
 ```python
 foreign = create_foreign_agent(...)

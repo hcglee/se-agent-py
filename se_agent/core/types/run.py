@@ -194,7 +194,9 @@ class AgentRun(Protocol):
 
 
 @runtime_checkable
-class AgentLike(Protocol):
+class AnyAgent(Protocol):
+    """结构化子 Agent 类型：create_agent_tool 只依赖它，避免 tools→runtime 反向依赖。"""
+
     name: str
 
     def run(self, input: str, opts: Optional[RunOptions] = None) -> AgentRun: ...

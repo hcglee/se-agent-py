@@ -1,13 +1,18 @@
-"""createAgentTool：把子 Agent 包装成工具（对齐 TS src/tools/agent-tool.ts）。"""
+"""createAgentTool：把子 Agent（AnyAgent）包装成工具——委派即工具调用（对齐 TS src/tools/agent-tool.ts）。
+
+只依赖 AnyAgent 结构化协议（name + run），不依赖 runtime.SEAgent，避免 tools→runtime 反向依赖。
+"""
 from __future__ import annotations
 
 import re
 from typing import Any, Optional
 
+from ..core.types.run import AnyAgent
+
 
 def create_agent_tool(
     *,
-    agent: Any,
+    agent: AnyAgent,
     name: Optional[str] = None,
     description: Optional[str] = None,
     max_depth: int = 1,

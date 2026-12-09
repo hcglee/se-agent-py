@@ -50,36 +50,107 @@ main_agent = SEAgent(AgentConfig(
 ```python
 def create_agent_tool(
     *,
-    agent: SEAgent,
+    agent: AnyAgent,
     name: str | None = None,
     description: str | None = None,
     max_depth: int = 1,
+    background: bool = False,
+    persistent: bool = False,
 ) -> Tool:
     ...
 ```
 
-## 工具参数
+## 文件透传（多模态）
 
-包装后的工具接收一个 `task` 参数：
+主 Agent 收到的文件（输入消息中的非文本 content parts：`image_url` / `input_audio` / `custom`）
+**默认随任务透传**给子 Agent——模型无需记忆文件 ID，子 Agent 直接在输入中看到文件：
+
+```python
+run = main_agent.run([
+    {"type": "text", "text": "分析这张架构图，给出评审意见"},
+    {"type": "image_url", "image_url": {"url": "https://example.com/arch.png"}},
+])
+# 主 Agent 调 delegate_to_reviewer({"task": "评审这张架构图"}) 时，
+# 图片自动出现在子 Agent 的输入中
+```
+
+- `args.files=false` 可关闭透传（纯文本任务）
+- 子 Agent 的**产出文件**（最终消息中的非文本 parts）以引用清单回传主 Agent：
+
+```
+方案已完成，评审结论如下：…
+
+【产出文件】
+- 文件（review.md）：https://…/review.md
+```
+
+> 框架没有文件系统/存储层；"文件"即消息中的 content parts（URL 或内联数据）。
+> 任意本地路径上传需要文件存储层支持。
+
+## 会话延续（persistent）
+
+`persistent=True` 后，委派时可带 `session` 命名会话：同名会话的协作历史
+（每次任务 → 结论 → 产出文件）由工具层保存，下次委派自动注入子 Agent 输入——
+**子 Agent 的记忆与主 Agent 完全独立**，主 Agent 只收结论文本与文件引用：
+
+```python
+tool = create_agent_tool(agent=developer, persistent=True)
+
+# 第 1 次：开发方案
+delegate({"task": "设计缓存模块", "session": "cache"})
+# 第 2 次：同名会话自动携带第 1 次的任务与结论
+delegate({"task": "按评审意见修订方案", "session": "cache"})
+# 不带 session：全新会话，无历史
+delegate({"task": "无关新任务"})
+```
+
+## 后台执行（background）
+
+`background=True` 时委派**立即返回 ticketId**（不等子 Agent 跑完），主 Agent 可先做别的任务，
+之后用同一工具收取结果——适合耗时子任务：
+
+```json
+// 第 1 步：提交（立即返回）
+{"task": "跑全量回归测试并汇总失败用例"}
+// → "子任务已提交后台执行：ticketId=t-a1b2c3…"
+
+// 第 2 步：主 Agent 先干别的，之后收取
+{"wait": "t-a1b2c3", "timeout_sec": 600}
+// → 子任务结论（未跑完则提示稍后再收取）
+```
+
+`create_team_tool` / `create_org_tool` / foreign agent（`create_foreign_agent` 包装后）
+都经由本工具委派，以上三项能力同样生效。
+
+## 工具参数
 
 ```json
 {
-  "task": "查找 2024 年 Python 3.13 的新特性，重点关注类型系统改进"
+  "task": "查找 2024 年 Python 3.13 的新特性，重点关注类型系统改进",
+  "session": "research-1",
+  "files": true,
+  "wait": "t-a1b2c3",
+  "timeout_sec": 300
 }
 ```
 
-任务描述必须**自包含**（子 Agent 看不到主 Agent 的对话历史）。
+- `task`：委派任务，必须**自包含**（子 Agent 看不到主 Agent 的对话历史）；收取后台结果时省略，改用 `wait`
+- `session`：命名会话 key（persistent 工具）
+- `files`：是否透传文件（默认 true）
+- `wait` / `timeout_sec`：后台结果收取（background 工具）
 
 ## 执行流程
 
 1. 主 Agent 调用 `delegate_to_researcher`
 2. `create_agent_tool` 检查 `ctx.run.depth >= max_depth`，过深则拒绝
 3. 启动子 Agent 的独立 run：
-   - `session_id = f"{parent_session_id}:{call_id}"`（隔离记忆）
+   - `session_id = f"{parent_session_id}:sub:{session}"`（persistent 命名会话）
+     或 `f"{parent_session_id}:{call_id}"`（缺省：隔离记忆）
    - `parent_run_id = ctx.run.run_id`（链路上下文）
    - `depth = ctx.run.depth + 1`
    - `signal = ctx.signal`（取消传播）
-4. 等子 Agent 完成，返回 output 作为主 Agent 的 tool result
+   - 输入 = 任务文本（+ 延续历史）+ 透传的文件 parts
+4. 等子 Agent 完成，返回结论 + 产出文件引用作为主 Agent 的 tool result
 
 ## 子 Agent 状态映射
 

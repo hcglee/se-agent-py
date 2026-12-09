@@ -65,10 +65,11 @@
 | [16_strategy_demo.py](./examples/16_strategy_demo.py) | [14 · 编排策略](./14-strategy.md) | 自定义策略 / PlanExecute / on_max_steps=force_answer |
 | [17_agent_tool_demo.py](./examples/17_agent_tool_demo.py) | [15 · 子 Agent](./15-agent-tool.md) | create_agent_tool 委派嵌套 |
 | [07_team.py](./examples/07_team.py) | [16 · Team](./16-team.md) | 3 个 Agent 轮流发言 |
-| [08_org.py](./examples/08_org.py) | [17 · Org](./17-org.md) | 主管 @委派并汇总 |
+| [08_org.py](./examples/08_org.py) | [17 · Org](./17-org.md) | 主管 @委派并汇总（支持多 @ 并行委派 fan-out/join） |
 | [09_superagent.py](./examples/09_superagent.py) | [18 · SuperAgent](./18-superagent.md) | trigger → Router → Worker → on_reply |
 | [18_foreign_agent_demo.py](./examples/18_foreign_agent_demo.py) | [19 · Foreign Agent](./19-foreign-agent.md) | 本地 HTTP stub + create_foreign_agent + 委派 |
 | [19_error_handling_demo.py](./examples/19_error_handling_demo.py) | [20 · 错误体系](./20-errors.md) | 结构化错误摘要 / retryable 启发 / 重试恢复 |
+| [21_delegation_collab.py](./examples/21_delegation_collab.py) | [15 · 子 Agent](./15-agent-tool.md) | 委派协作增强：会话延续 / 后台执行 / 文件透传 |
 
 运行方式：`PYTHONPATH=项目根 python3 docs/examples/XX_*.py`（需要 `SE_API_KEY` / `SE_MODEL` 环境变量，见 [00 · 快速开始](./00-quickstart.md)）。
 

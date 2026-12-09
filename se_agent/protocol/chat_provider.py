@@ -130,7 +130,7 @@ def create_siliconflow_model(*, model: Optional[str] = None, **kwargs: Any) -> C
     """Create an OpenAI-compatible SiliconFlow model from environment settings.
 
     Read ``SILICONFLOW_API_KEY`` and ``SILICONFLOW_MODEL`` at call time.
-    ``SE_API_KEY`` / ``SE_MODEL`` remain generic fallbacks. No model ID or
+    ``SE_API_KEY`` / ``SE_MODEL`` / ``SE_BASE_URL`` remain generic fallbacks. No model ID or
     credential is embedded in the package.
     """
     api_key = kwargs.pop("api_key", None) or os.environ.get("SILICONFLOW_API_KEY") or os.environ.get("SE_API_KEY")
@@ -140,7 +140,10 @@ def create_siliconflow_model(*, model: Optional[str] = None, **kwargs: Any) -> C
     if not effective_model:
         raise ProtocolError("缺少 SILICONFLOW_MODEL 环境变量")
     opts = ModelOptions(
-        base_url=kwargs.pop("base_url", None) or SILICONFLOW_BASE_URL,
+        base_url=kwargs.pop("base_url", None)
+        or os.environ.get("SILICONFLOW_BASE_URL")
+        or os.environ.get("SE_BASE_URL")
+        or SILICONFLOW_BASE_URL,
         api_key=api_key,
         model=effective_model,
         **kwargs,

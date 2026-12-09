@@ -47,6 +47,14 @@ def _member_input(task: str, member: Any, transcript: List[dict]) -> str:
     )
 
 
+def _member_run_input(member: Any, transcript: List[dict], base_text: str, files: List[dict]) -> Any:
+    """成员发言输入：会议文本 + 团队收到的文件 parts（多模态透传）。"""
+    text = _member_input(base_text, member, transcript)
+    if not files:
+        return text
+    return [{"type": "text", "text": text}] + list(files)
+
+
 def create_team(options: Dict[str, Any]) -> Any:
     if not options.get("members"):
         raise ValueError(f"团队 {options.get('name', '')} 至少需要一名成员")
@@ -138,6 +146,9 @@ class _TeamRunImpl:
 
     async def _execute(self) -> dict:
         members = self._options["members"]
+        from ..tools.agent_tool import split_input_files
+
+        base_text, files = split_input_files(self._input)
         usage_total = None
         try:
             for round in range(1, self._max_rounds + 1):
@@ -149,7 +160,7 @@ class _TeamRunImpl:
                 if not member:
                     raise ValueError(f"发言策略返回了未知成员：{speaker}")
                 member_run = member["agent"].run(
-                    _member_input(self._input, member, self._ledger),
+                    _member_run_input(member, self._ledger, base_text, files),
                     {
                         "session_id": self._run_opts.get("session_id") or f"team:{self.run_id}:{round}-{member['name']}",
                         "depth": self._run_opts.get("depth", 0) + 1,
@@ -194,7 +205,7 @@ class _TeamRunImpl:
             return members[(round - 1) % len(members)]["name"]
         if policy["type"] == "custom":
             picked = await policy["select"]({
-                "task": self._input, "members": members,
+                "task": base_text, "members": members,
                 "transcript": self._ledger, "round": round, "signal": self._controller,
             })
             if not any(m["name"] == picked for m in members):

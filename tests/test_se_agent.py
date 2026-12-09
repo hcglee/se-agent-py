@@ -820,3 +820,143 @@ async def test_tool_permission_bound_to_tool_with_typed_args():
     call3 = ToolCall(id="c3", name="search", arguments=json.dumps({"query": "raw"}))
     await executor.execute([call3], ctx_admin, state)
     assert executed["args"]["query"] == "raw"
+
+
+# ---------- create_agent_tool：文件透传 / 会话延续 / 后台执行（离线，Stub AnyAgent） ----------
+
+class _StubRunHandle:
+    """最小 run 句柄：仅支持 await，产出 AgentRunResult。"""
+
+    def __init__(self, output: str, run_id: str, delay: float = 0.0):
+        self.run_id = run_id
+        self._output = output
+        self._delay = delay
+
+    def __await__(self):
+        async def _wait():
+            from se_agent.core.types.run import AgentRunResult
+
+            if self._delay:
+                await asyncio.sleep(self._delay)
+            return AgentRunResult(run_id=self.run_id, status="completed", steps=1, output=self._output)
+
+        return _wait().__await__()
+
+
+class _StubAgent:
+    """最小 AnyAgent 替身：记录每次 run 的输入与 opts，按序返回结论。"""
+
+    name = "stub"
+
+    def __init__(self, outputs: Optional[List[str]] = None, delay: float = 0.0):
+        self.calls: List[dict] = []
+        self._outputs = outputs or []
+        self._delay = delay
+
+    def run(self, input: Any, opts: Optional[dict] = None) -> Any:
+        self.calls.append({"input": input, "opts": dict(opts or {})})
+        idx = len(self.calls) - 1
+        output = self._outputs[idx] if idx < len(self._outputs) else f"结论-{idx + 1}"
+        return _StubRunHandle(output, uuid.uuid4().hex, self._delay)
+
+
+def _tool_ctx(input: Any = None, depth: int = 0, call_id: str = "c1"):
+    from types import SimpleNamespace
+
+    run = SimpleNamespace(depth=depth, session_id="main-1", run_id="r-main", input=input)
+    return SimpleNamespace(run=run, call_id=call_id, signal=None)
+
+
+@pytest.mark.asyncio
+async def test_agent_tool_passes_files_to_subagent():
+    """默认把主 run 输入中的非文本 parts 透传给子 Agent；files=false 关闭。"""
+    from se_agent.tools.agent_tool import create_agent_tool
+
+    image_part = {"type": "image_url", "image_url": {"url": "http://x/a.png"}}
+    stub = _StubAgent(outputs=["已收到文件并完成"])
+    tool = create_agent_tool(agent=stub, name="delegate")
+
+    ctx = _tool_ctx(input=[{"type": "text", "text": "看这张图"}, image_part])
+    out = await tool.execute({"task": "识别图中内容"}, ctx)
+    assert "已收到文件并完成" in out
+
+    sent = stub.calls[0]["input"]
+    assert isinstance(sent, list)
+    assert sent[0]["type"] == "text" and "识别图中内容" in sent[0]["text"]
+    assert image_part in sent[1:]
+
+    # files=false：不透传，纯文本
+    stub2 = _StubAgent()
+    tool2 = create_agent_tool(agent=stub2, name="delegate")
+    await tool2.execute({"task": "纯文本任务", "files": False}, _tool_ctx(input=[image_part]))
+    assert stub2.calls[0]["input"] == "纯文本任务"
+
+    # 主输入无文件：退化为纯文本
+    await tool.execute({"task": "没有文件的任务"}, _tool_ctx(input="普通文本"))
+    assert stub.calls[1]["input"] == "没有文件的任务"
+
+
+@pytest.mark.asyncio
+async def test_agent_tool_persistent_session_independent_memory():
+    """命名会话延续：第二次委派自动携带此前任务与结论，且与主 Agent 会话独立。"""
+    from se_agent.tools.agent_tool import create_agent_tool
+
+    stub = _StubAgent(outputs=["方案 v1", "已按反馈修订 v2"])
+    tool = create_agent_tool(agent=stub, name="delegate", persistent=True)
+
+    ctx1 = _tool_ctx(call_id="call-1")
+    await tool.execute({"task": "设计缓存方案", "session": "arch"}, ctx1)
+    assert stub.calls[0]["opts"]["session_id"].startswith("main-1:sub:arch")
+
+    ctx2 = _tool_ctx(call_id="call-2")  # call_id 变了，但同名会话延续
+    out2 = await tool.execute({"task": "根据反馈修订方案", "session": "arch"}, ctx2)
+    assert "已按反馈修订 v2" in out2
+
+    sent = stub.calls[1]["input"]
+    assert "此前协作记录" in sent and "设计缓存方案" in sent and "方案 v1" in sent
+    assert "本次新任务" in sent and "根据反馈修订方案" in sent
+
+    # 未命名会话（缺省）：每次委派全新会话，不携带历史
+    await tool.execute({"task": "无关新任务"}, ctx2)
+    assert stub.calls[2]["input"] == "无关新任务"
+
+
+@pytest.mark.asyncio
+async def test_agent_tool_background_tickets():
+    """后台执行：提交立即返回 ticketId；wait 收取结论；未知 ticketId 报错。"""
+    from se_agent.tools.agent_tool import create_agent_tool
+
+    stub = _StubAgent(outputs=["后台结论就绪"], delay=0.15)
+    tool = create_agent_tool(agent=stub, name="delegate", background=True)
+
+    first = await tool.execute({"task": "耗时任务"}, _tool_ctx())
+    assert "ticketId=" in first and "后台结论就绪" not in first  # 立即返回，未阻塞
+    tid = first.split("ticketId=")[1].split("\n")[0].strip()
+
+    # 主 Agent 期间可以先做别的（这里直接收取）
+    out = await tool.execute({"wait": tid, "timeout_sec": 5}, _tool_ctx())
+    assert "后台结论就绪" in out
+
+    missing = await tool.execute({"wait": "t-nope"}, _tool_ctx())
+    assert "未知 ticketId" in missing
+
+
+def test_org_parse_routes_parallel_fanout():
+    """org 主管多 @ 点名解析：多成员并行 fan-out、同轮去重、无点名 = 直接答复。"""
+    from se_agent.team.org import _OrgRunImpl
+
+    impl = object.__new__(_OrgRunImpl)
+    impl._options = {"name": "o", "reports": [
+        {"name": "前端工程师", "role": "fe", "agent": None},
+        {"name": "后端工程师", "role": "be", "agent": None},
+    ]}
+    parsed = impl._parse_routes("@前端工程师 做页面：@后端工程师 做接口", impl._options["reports"])
+    assert parsed["kind"] == "route"
+    assert [r["member"]["name"] for r in parsed["routes"]] == ["前端工程师", "后端工程师"]
+    assert parsed["routes"][0]["task"] == "做页面"
+    assert parsed["routes"][1]["task"] == "做接口"
+
+    dup = impl._parse_routes("@前端工程师 A @前端工程师 B", impl._options["reports"])
+    assert len(dup["routes"]) == 1  # 同成员一轮只委派一次
+
+    assert impl._parse_routes("直接给用户答复", impl._options["reports"])["kind"] == "answer"

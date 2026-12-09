@@ -70,6 +70,9 @@ class _OrgRunImpl:
     async def _execute(self) -> dict:
         manager = self._options["manager"]
         members = self._options["reports"]
+        from ..tools.agent_tool import split_input_files
+
+        base_text, files = split_input_files(self._input)
         try:
             output = None
             for round in range(1, self._max + 1):
@@ -77,7 +80,8 @@ class _OrgRunImpl:
                     return self._settle("cancelled", None)
                 # 主管轮：非最后一轮正常决策（可委派可答复）；最后一轮强制直接答复
                 prompt = self._manager_prompt(round == self._max)
-                mgr_run = manager.run(prompt, {
+                mgr_input = ([{"type": "text", "text": prompt}] + list(files)) if files else prompt
+                mgr_run = manager.run(mgr_input, {
                     "session_id": self._run_opts.get("session_id") or f"org:{self.run_id}",
                     "depth": self._run_opts.get("depth", 0),
                     "context": self._run_opts.get("context"),
@@ -88,37 +92,48 @@ class _OrgRunImpl:
                 if mgr_result.status != "completed":
                     return self._settle("failed", None, getattr(mgr_result, "error", None))
                 text = mgr_result.output or ""
-                parsed = self._parse_route(text, members)
+                parsed = self._parse_routes(text, members)
                 if parsed["kind"] == "answer":
                     output = parsed["text"]
                     break
-                # 委派
-                member = parsed["member"]
-                delegated_task = parsed["task"]
-                child_run = member["agent"].run(delegated_task, {
-                    "session_id": f"org:{self.run_id}:d{round}-{member['name']}",
-                    "depth": self._run_opts.get("depth", 0) + 1,
-                    "context": self._run_opts.get("context"),
-                })
-                async for ev in child_run:  # 下属事件冒泡到 org 事件流
-                    self._channel.push(ev)
-                child_result = await child_run
-                report = (
-                    child_result.output or "(下属未产出内容)"
-                    if child_result.status == "completed"
-                    else f"(汇报未完成：{child_result.status})"
+                # 委派：单成员串行；多成员并行（fan-out），全部汇报齐全后进入下一轮（join）
+
+                async def _dispatch(r: dict, rnd: int) -> tuple:
+                    child_input = (
+                        [{"type": "text", "text": r["task"]}] + list(files)
+                        if files else r["task"]
+                    )
+                    child_run = r["member"]["agent"].run(child_input, {
+                        "session_id": f"org:{self.run_id}:d{rnd}-{r['member']['name']}",
+                        "depth": self._run_opts.get("depth", 0) + 1,
+                        "context": self._run_opts.get("context"),
+                    })
+                    async for ev in child_run:  # 下属事件冒泡到 org 事件流
+                        self._channel.push(ev)
+                    return r, await child_run
+
+                results = (
+                    [await _dispatch(parsed["routes"][0], round)]
+                    if len(parsed["routes"]) == 1
+                    else list(await asyncio.gather(*[_dispatch(r, round) for r in parsed["routes"]]))
                 )
-                self._ledger.append({
-                    "round": round,
-                    "assignee": member["name"],
-                    "task": delegated_task,
-                    "report": report,
-                    "status": child_result.status,
-                })
                 if self._cancelled:
                     return self._settle("cancelled", None)
+                for r, child_result in results:
+                    report = (
+                        child_result.output or "(下属未产出内容)"
+                        if child_result.status == "completed"
+                        else f"(汇报未完成：{child_result.status})"
+                    )
+                    self._ledger.append({
+                        "round": round,
+                        "assignee": r["member"]["name"],
+                        "task": r["task"],
+                        "report": report,
+                        "status": child_result.status,
+                    })
                 if not self._summarize:
-                    output = report
+                    output = results[0][1].output or "(下属未产出内容)"
                     break
             if output is None:
                 # 强制主管答复
@@ -135,16 +150,30 @@ class _OrgRunImpl:
         finally:
             self._channel.close()
 
-    def _parse_route(self, reply: str, members: list) -> dict:
-        best = None
+    def _parse_routes(self, reply: str, members: list) -> dict:
+        """解析主管回复中的全部 @点名（按出现顺序）：多成员 = 并行委派（fan-out）。"""
+        marks = []
         for m in members:
-            at = reply.find("@" + m["name"])
-            if at >= 0 and (best is None or at < best["index"]):
-                best = {"index": at, "member": m}
-        if best is None:
+            start = 0
+            while True:
+                at = reply.find("@" + m["name"], start)
+                if at < 0:
+                    break
+                marks.append({"index": at, "member": m, "name": m["name"]})
+                start = at + len(m["name"]) + 1
+        if not marks:
             return {"kind": "answer", "text": reply.strip()}
-        task = reply[best["index"] + len(best["member"]["name"]) + 1:].strip()
-        return {"kind": "route", "member": best["member"], "task": task or best["member"]["role"]}
+        marks.sort(key=lambda x: x["index"])
+        routes = []
+        seen = set()
+        for i, mk in enumerate(marks):
+            if mk["name"] in seen:  # 同一成员一轮只委派一次
+                continue
+            seen.add(mk["name"])
+            end = marks[i + 1]["index"] if i + 1 < len(marks) else len(reply)
+            task = reply[mk["index"] + len(mk["name"]) + 1:end].strip().strip("：:、，,；; ").strip()
+            routes.append({"member": mk["member"], "task": task or mk["member"]["role"]})
+        return {"kind": "route", "routes": routes}
 
     def _manager_prompt(self, final: bool = False) -> str:
         roster = "\n".join(f"- {m['name']}（{m['role']}）" for m in self._options["reports"])
@@ -162,6 +191,8 @@ class _OrgRunImpl:
             tail = (
                 "请决定下一步行动，严格按以下格式输出：\n"
                 "- 需要委派下属时：@成员名 交办的任务描述（成员名须与名单一字不差）\n"
+                "  · 可以一次点名多个下属并行委派：每个 @成员名 后跟各自的任务描述，"
+                "他们将同时开工，全部汇报会一并在下方给出（适合前后端并行开发这类 fan-out 场景）；\n"
                 "- 信息足够时：直接输出给用户的最终答复（不要以 @ 开头，不要为了委派而委派）。\n"
                 "判断规则（必须遵守）：\n"
                 "- 只要上面【已完成委派与汇报】为空，且用户请求涉及下属职责内的具体工作，"

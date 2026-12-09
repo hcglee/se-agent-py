@@ -36,6 +36,7 @@ model = create_model()   # 从环境变量读
 ```bash
 export SILICONFLOW_API_KEY="你的 API Key"
 export SILICONFLOW_MODEL="本次使用的模型 ID"
+# 可选：SILICONFLOW_BASE_URL / SE_BASE_URL 覆盖端点（默认 https://api.siliconflow.cn/v1）
 ```
 
 ```python
@@ -44,7 +45,7 @@ from se_agent import create_siliconflow_model
 model = create_siliconflow_model(timeout_ms=120_000)
 ```
 
-默认 `base_url` 为 `https://api.siliconflow.cn/v1`；也可显式传入 `base_url` 或其他 `ModelOptions` 参数。模型是否支持流式、function calling 和强制 `tool_choice`，以服务商当前能力为准。
+默认 `base_url` 为 `https://api.siliconflow.cn/v1`，可被 `SILICONFLOW_BASE_URL` / `SE_BASE_URL` 环境变量或显式 `base_url` 参数覆盖；也可传入其他 `ModelOptions` 参数。模型是否支持流式、function calling 和强制 `tool_choice`，以服务商当前能力为准。
 
 ## ModelOptions 完整字段
 

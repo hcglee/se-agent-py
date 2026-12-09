@@ -113,7 +113,7 @@ while True:
     if acting.pending_calls: return await self.pause_persist(...)    #    B 路线挂起
     decision = await strategy.after_step(self.sctx, StepOutcome(...))
     await self.persist()
-    if decision.get("done"): return await self.finish_result(decision["output"])
+    if decision.done: return await self.finish_result(decision.output)
 ```
 
 要点：

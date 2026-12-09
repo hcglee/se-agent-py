@@ -5,6 +5,7 @@ from typing import Any
 
 from ...core.types.content import text_content_of
 from ...core.types.llm import ChatMessage, LLMRequest
+from ...core.types.run import StepDecision
 
 
 class ReActStrategy:
@@ -36,12 +37,12 @@ class ReActStrategy:
             temperature=getattr(self._config, "temperature", None),
         )
 
-    async def after_step(self, ctx: Any, outcome: Any) -> dict:
+    async def after_step(self, ctx: Any, outcome: Any) -> StepDecision:
         tcs = outcome.response.message.tool_calls
         if tcs:
-            return {"done": False}
+            return StepDecision.cont()
         content_text = text_content_of(outcome.response.message.content)
-        return {"done": True, "output": content_text}
+        return StepDecision.finish(content_text)
 
 
 def _input_to_content(input: Any) -> Any:

@@ -15,9 +15,12 @@ class OrchestrationStrategy(ABC):
     async def build_request(self, ctx: StrategyContext) -> LLMRequest:
         """每次模型调用前构造请求"""
 
-    async def after_step(self, ctx: StrategyContext, outcome: StepOutcome) -> dict:
-        """每步结束后决策：{"done": False} 继续 或 {"done": True, "output": "..."} 结束"""
+    async def after_step(self, ctx: StrategyContext, outcome: StepOutcome) -> StepDecision:
+        """每步结束后决策：StepDecision.cont() 继续 或 StepDecision.finish(output) 结束"""
 ```
+
+> `StepDecision` 是类型化裁决（`dataclass(frozen=True)`）：属性访问 `decision.done` / `decision.output`，
+> 字段拼错在静态检查期即报错，不会像字符串键 dict 那样运行期静默失配。
 
 ## ReActStrategy —— 默认策略
 
@@ -64,7 +67,7 @@ agent = SEAgent(AgentConfig(..., strategy=PlanExecuteStrategy(config)))
 ## 自定义策略
 
 ```python
-from se_agent.core.types.run import OrchestrationStrategy, StrategyContext, StepOutcome
+from se_agent.core.types.run import OrchestrationStrategy, StrategyContext, StepOutcome, StepDecision
 from se_agent.core.types.llm import LLMRequest, ChatMessage
 from se_agent.core.types.content import text_content_of
 
@@ -97,8 +100,8 @@ class CautiousStrategy:
                 role="user",
                 content="请评估上一步的工具结果是否符合预期，再决定下一步",
             ))
-            return {"done": False}
-        return {"done": True, "output": text_content_of(outcome.response.message.content)}
+            return StepDecision.cont()
+        return StepDecision.finish(text_content_of(outcome.response.message.content))
 
 
 agent = SEAgent(AgentConfig(..., strategy=CautiousStrategy(config)))
@@ -131,6 +134,7 @@ ctx.tools     # ToolRegistry（可调用 schemas() 拿 ToolSchema 列表）
 ```python
 from se_agent.core.types.llm import LLMRequest, ChatMessage
 from se_agent.core.types.content import text_content_of
+from se_agent.core.types.run import StepDecision
 
 
 class ReflectionStrategy:
@@ -157,7 +161,7 @@ class ReflectionStrategy:
         tcs = outcome.response.message.tool_calls
 
         if tcs:
-            return {"done": False}
+            return StepDecision.cont()
 
         # 文本响应：每 2 步反思一次
         if self._reflection_count % 2 == 0:
@@ -165,9 +169,9 @@ class ReflectionStrategy:
                 role="user",
                 content="请反思你的回答：1) 是否完整 2) 是否准确 3) 可以如何改进",
             ))
-            return {"done": False}
+            return StepDecision.cont()
 
-        return {"done": True, "output": text_content_of(outcome.response.message.content)}
+        return StepDecision.finish(text_content_of(outcome.response.message.content))
 ```
 
 ## 选择建议

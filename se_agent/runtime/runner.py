@@ -750,8 +750,8 @@ class RunEngine:
                 )
                 self.emit({"type": "step_completed", "step": self.state.step})
                 await self.persist()
-                if decision.get("done"):
-                    return await self.finish_result(decision.get("output", ""))
+                if decision.done:
+                    return await self.finish_result(decision.output or "")
         except asyncio.CancelledError:
             raise  # 由 _run_task 统一转换为取消收场
         except Exception as e:  # noqa: BLE001

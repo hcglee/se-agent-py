@@ -82,6 +82,7 @@ from .core.types.run import (
     RunInput,
     RunOptions,
     RunWarning,
+    StepDecision,
     StepOutcome,
     StrategyContext,
 )

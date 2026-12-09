@@ -1,5 +1,35 @@
 # 变更日志
 
+## [Unreleased] — 2026-12-09 策略裁决类型化（StepDecision）
+
+> **破坏性 API 变更**：`OrchestrationStrategy.after_step` 的返回值从字符串键 dict
+> （`StrategyDecision = Dict[str, Any]`）改为类型化 `StepDecision` dataclass。
+> 自定义策略需同步修改返回值。
+
+### 变更动机
+
+- 字符串键 dict 是弱契约：键名拼错（如 `{"Done": True}`）在运行期静默失配，
+  引擎 `decision.get("done")` 拿到 False 后空转循环，IDE / 类型检查器无法防护
+- 属性访问 + 语义构造器（`cont()` / `finish(output)`）让策略代码可静态检查、可读性更好
+- 裁决本身是引擎与策略之间的封闭协议（只有 done/output 两个问题），封闭比开放更合适
+
+### 改动清单
+
+- **core/types/run.py**：删除 `StrategyDecision` 别名，新增 `StepDecision`
+  （`dataclass(frozen=True)`：`done: bool` + `output: Optional[str]`，
+  构造器 `cont()` / `finish(output)`）；ABC 签名 `after_step(...) -> StepDecision`
+- **runtime/runner.py**：循环尾部消费改为 `if decision.done: finish_result(decision.output or "")`
+- **strategies/react_strategy.py / plan_execute_strategy.py**：返回值改用 `StepDecision.cont()/.finish()`
+- **se_agent/__init__.py**：导出 `StepDecision`
+- **tests/test_se_agent.py**：`_NeverDoneStrategy` 改用 `StepDecision.cont()`
+- **docs**：14-strategy.md（协议签名 + Cautious/Reflection 示例）、22-internals.md（主循环伪码）、
+  examples/16_strategy_demo.py（OneShot）、examples/mini_strategy.py 与 mini_strategy_explained.md 同步
+
+### 验证
+
+- mini 教学示例（零依赖）输出与改动前一致
+- 示例 16（真实模型）通过；pytest 41/41 通过
+
 ## [Unreleased] — 2026-12-08 真实 API 全面评测修复
 
 > 范围：用硅基流动真实模型（GLM-5.3-Flash）对 41 项测试与 11 个示例做全面评测，

@@ -5,8 +5,8 @@
 import asyncio
 
 from se_agent import (
-    SEAgent, AgentConfig, ReActStrategy, PlanExecuteStrategy,
-    create_siliconflow_model,
+    SEAgent, AgentConfig, ReActStrategy, PlanExecuteStrategy, StepDecision,
+    create_siliconflow_model, text_content_of,
 )
 from _render import render_run
 
@@ -18,7 +18,8 @@ class OneShotStrategy(ReActStrategy):
     """
 
     async def after_step(self, ctx, outcome):
-        return {"done": True}
+        # 无论模型说什么都算终答（类型化裁决：属性访问，拼错即报错）
+        return StepDecision.finish(text_content_of(outcome.response.message.content))
 
 
 async def demo_one_shot() -> None:

@@ -5,6 +5,7 @@ import time
 import uuid
 import warnings
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import (
     TYPE_CHECKING,
     Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Protocol, Union, runtime_checkable,
@@ -84,7 +85,20 @@ class StepOutcome(BaseModel):
     tool_results: Optional[List[Any]] = None
 
 
-StrategyDecision = Dict[str, Any]  # {"done": False} | {"done": True, "output": "..."}
+@dataclass(frozen=True)
+class StepDecision:
+    """after_step 的类型化裁决：done=False 继续下一步；done=True 以 output 收尾。
+    属性访问契约——键名/字段名拼错在静态检查期即报错，而非运行期静默继续。"""
+    done: bool
+    output: Optional[str] = None
+
+    @classmethod
+    def cont(cls) -> "StepDecision":
+        return cls(False)
+
+    @classmethod
+    def finish(cls, output: str) -> "StepDecision":
+        return cls(True, output)
 
 
 class OrchestrationStrategy(ABC):
@@ -101,7 +115,7 @@ class OrchestrationStrategy(ABC):
     @abstractmethod
     async def after_step(
         self, ctx: StrategyContext, outcome: StepOutcome
-    ) -> Dict[str, Any]: ...
+    ) -> "StepDecision": ...
 
 
 # ---------- AgentConfig / RunOptions ----------

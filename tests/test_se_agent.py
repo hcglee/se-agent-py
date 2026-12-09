@@ -274,7 +274,9 @@ class _NeverDoneStrategy:
         return await self._react.build_request(ctx)
 
     async def after_step(self, ctx, outcome):
-        return {"done": False}
+        from se_agent.core.types.run import StepDecision
+
+        return StepDecision.cont()
 
 
 @pytest.mark.asyncio

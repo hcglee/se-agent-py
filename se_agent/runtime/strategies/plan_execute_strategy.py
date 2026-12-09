@@ -5,6 +5,7 @@ from typing import Any
 
 from ...core.types.content import text_content_of
 from ...core.types.llm import ChatMessage, LLMRequest
+from ...core.types.run import StepDecision
 
 
 class PlanExecuteStrategy:
@@ -38,10 +39,10 @@ class PlanExecuteStrategy:
             temperature=getattr(self._config, "temperature", None),
         )
 
-    async def after_step(self, ctx: Any, outcome: Any) -> dict:
+    async def after_step(self, ctx: Any, outcome: Any) -> StepDecision:
         tcs = outcome.response.message.tool_calls
         if tcs:
-            return {"done": False}
+            return StepDecision.cont()
         # 如果是计划阶段的纯文本回复，提示模型开始执行
         text = text_content_of(outcome.response.message.content)
         if text.strip().startswith("-"):
@@ -51,8 +52,8 @@ class PlanExecuteStrategy:
                     content="计划已明确，开始执行第一步（调用相应工具），完成后汇报并推进到下一步。",
                 )
             )
-            return {"done": False}
-        return {"done": True, "output": text}
+            return StepDecision.cont()
+        return StepDecision.finish(text)
 
 
 def _input_to_content(input: Any) -> Any:

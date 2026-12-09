@@ -82,6 +82,7 @@ class SEAgent:
             "heartbeatInterval": config.heartbeat_interval or DEFAULT_HEARTBEAT_SEC,
             "maxBuffered": config.max_buffered if config.max_buffered is not None else 2000,
             "eventSpillDir": spill_dir,
+            "workspace": getattr(config, "workspace", None),
         }
 
     @staticmethod
@@ -140,6 +141,8 @@ class SEAgent:
         }
         if opts.parent_run_id:
             init["parentRunId"] = opts.parent_run_id
+        if opts.workspace is not None:
+            init["workspace"] = opts.workspace
         if opts.signal is not None:
             init["externalSignal"] = opts.signal
         if start_gate is not None:

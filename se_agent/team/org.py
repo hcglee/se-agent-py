@@ -71,8 +71,19 @@ class _OrgRunImpl:
         manager = self._options["manager"]
         members = self._options["reports"]
         from ..tools.agent_tool import split_input_files
+        from ..workspace import ingest_input_files
 
-        base_text, files = split_input_files(self._input)
+        # 输入文件落共享 workspace（主管/下属在同一空间读写）；无 workspace 时仅保留文本
+        ws = self._run_opts.get("workspace")
+        if not isinstance(self._input, str):
+            text_part, file_parts = split_input_files(self._input)
+            base_text = text_part
+            if ws is not None and file_parts:
+                _new_input, stored = await ingest_input_files(self._input, ws)
+                if stored:
+                    base_text = f"{text_part}\n\n【收到的文件（已存入共享 workspace，可用 ws 工具读取）】\n" + "\n".join(f"- {p}" for p in stored)
+        else:
+            base_text = self._input
         try:
             output = None
             for round in range(1, self._max + 1):
@@ -80,11 +91,11 @@ class _OrgRunImpl:
                     return self._settle("cancelled", None)
                 # 主管轮：非最后一轮正常决策（可委派可答复）；最后一轮强制直接答复
                 prompt = self._manager_prompt(round == self._max)
-                mgr_input = ([{"type": "text", "text": prompt}] + list(files)) if files else prompt
-                mgr_run = manager.run(mgr_input, {
+                mgr_run = manager.run(prompt, {
                     "session_id": self._run_opts.get("session_id") or f"org:{self.run_id}",
                     "depth": self._run_opts.get("depth", 0),
                     "context": self._run_opts.get("context"),
+                    **({"workspace": ws} if ws is not None else {}),
                 })
                 async for ev in mgr_run:  # 主管事件冒泡到 org 事件流
                     self._channel.push(ev)
@@ -99,15 +110,25 @@ class _OrgRunImpl:
                 # 委派：单成员串行；多成员并行（fan-out），全部汇报齐全后进入下一轮（join）
 
                 async def _dispatch(r: dict, rnd: int) -> tuple:
-                    child_input = (
-                        [{"type": "text", "text": r["task"]}] + list(files)
-                        if files else r["task"]
-                    )
-                    child_run = r["member"]["agent"].run(child_input, {
+                    # 下属与主管共享同一 workspace；任务文本附上当前可读文件清单
+                    child_task = r["task"]
+                    child_opts: dict = {
                         "session_id": f"org:{self.run_id}:d{rnd}-{r['member']['name']}",
                         "depth": self._run_opts.get("depth", 0) + 1,
                         "context": self._run_opts.get("context"),
-                    })
+                    }
+                    if ws is not None:
+                        child_opts["workspace"] = ws
+                        try:
+                            files_now = await ws.list()
+                        except Exception:  # noqa: BLE001
+                            files_now = []
+                        if files_now:
+                            child_task = (
+                                f"{child_task}\n\n【共享 workspace 可读文件（用 ws_read 读取，产出用 ws_write 写入）】\n"
+                                + "\n".join(f"- {p}" for p in files_now)
+                            )
+                    child_run = r["member"]["agent"].run(child_task, child_opts)
                     async for ev in child_run:  # 下属事件冒泡到 org 事件流
                         self._channel.push(ev)
                     return r, await child_run

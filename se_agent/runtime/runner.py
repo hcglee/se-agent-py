@@ -269,6 +269,7 @@ class RunEngine:
             signal=self.controller.signal,
             logger=deps.get("logger"),
             input=_extract_input(init.get("input")),
+            workspace=init.get("workspace") or deps.get("workspace"),
             vars=init.get("vars"),
             context=init.get("context"),
             resumed=bool(direct),
@@ -677,6 +678,19 @@ class RunEngine:
                 await self.persist()
             else:
                 self.emit({"type": "run_started", "input": text_content_of(self.init.get("input"))})
+                # 输入文件落 workspace（多模态 parts → 文本占位，纯文本模型也能处理文件）
+                ws = getattr(self.ctx, "workspace", None)
+                if ws is not None:
+                    try:
+                        from ..workspace import ingest_input_files
+
+                        new_input, stored = await ingest_input_files(self.init.get("input"), ws)
+                        if stored:
+                            self.init["input"] = new_input
+                            self.ctx.input = _extract_input(new_input)
+                            self.emit({"type": "custom", "name": "workspace_files_ingested", "payload": {"files": stored}})
+                    except Exception as e:  # noqa: BLE001 —— 落盘失败不中断运行
+                        self.warnings.append(RunWarning(kind="workspace", message=f"输入文件落 workspace 失败：{e}", error=str(e)))
                 # 增量起点记在 begin 前：user 输入属于真实对话轮次，必须进记忆（system 在收尾时滤除）
                 start_index = len(self.state.messages)
                 await self.deps["strategy"].begin(self.sctx, self.init.get("input"))

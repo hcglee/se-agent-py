@@ -1,9 +1,11 @@
 """createAgentTool：把子 Agent（AnyAgent）包装成工具——委派即工具调用。
 
 基础契约对齐 TS src/tools/agent-tool.ts，另扩展三项协作能力：
-- 文件透传：主 run 输入中的多模态文件（image_url / input_audio / custom parts）
-  默认随任务透传给子 Agent（args.files=false 关闭）；子 Agent 的产出文件
-  以引用清单回传主 Agent（主 Agent 只收结论 + 文件引用，不收中间过程）
+- workspace 共享（文件透传的 workspace 方案）：主 Agent 的 Workspace 默认共享给
+  子 Agent（args.files=false 关闭）——主/子 Agent 在同一空间读写文件：同环境共享
+  同一 Workspace 实例；异构环境通过上层 Workspace 服务（HttpWorkspace 指向同一
+  serve_workspace 端点）抽象成同一空间。子 Agent 的产出文件经 workspace 快照
+  diff 回传主 Agent（主 Agent 只收结论 + 产出文件清单）
 - 会话延续：persistent=True 时按 args.session 命名会话保存协作历史
   （与主 Agent 上下文相互独立），同名会话再次委派自动携带此前任务与结论
 - 后台执行：background=True 时委派立即返回 ticketId（主 Agent 可先做别的任务），
@@ -15,12 +17,12 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ..core.types.run import AnyAgent
 
 
-# ---------- 输入拆解：文件 = 非文本 content parts（image_url/input_audio/custom） ----------
+# ---------- 输入拆解（team/org 输入文件落 workspace 前的文本/文件分离） ----------
 
 def split_input_files(input: Any) -> Tuple[str, List[dict]]:
     """把 run 输入拆成 (纯文本, 文件 parts)。str 原样返回；list 中文本合并、其余视为文件。"""
@@ -41,57 +43,6 @@ def split_input_files(input: Any) -> Tuple[str, List[dict]]:
     return str(input), []
 
 
-def _files_of_input(input: Any) -> List[dict]:
-    return split_input_files(input)[1]
-
-
-def _file_refs_text(parts: List[dict]) -> str:
-    """文件 parts → 引用清单文本（回传主 Agent 的形态）。"""
-    lines = []
-    for p in parts:
-        t = str(p.get("type") or "file")
-        if t == "image_url":
-            url = (p.get("image_url") or {}).get("url", "") if isinstance(p.get("image_url"), dict) else ""
-            lines.append(f"- 图片：{url}" if url else "- 图片")
-        elif t == "input_audio":
-            fmt = (p.get("input_audio") or {}).get("format", "") if isinstance(p.get("input_audio"), dict) else ""
-            lines.append(f"- 音频（{fmt}）" if fmt else "- 音频")
-        else:
-            name = p.get("name") or p.get("filename") or t
-            url = p.get("url") or ""
-            if not url and isinstance(p.get("file"), dict):
-                url = p["file"].get("url", "")
-            lines.append(f"- 文件（{name}）：{url}" if url else f"- 文件（{name}）")
-    return "\n".join(lines)
-
-
-def _part_type_of(p: Any) -> Optional[str]:
-    if isinstance(p, dict):
-        return p.get("type")
-    return getattr(p, "type", None)
-
-
-def _output_files_of(handle: Any) -> List[dict]:
-    """从子 run 句柄提取最终产出文件（最后一条 assistant 消息中的非文本 parts）。
-    仅 SEAgent 句柄携带引擎状态；其他 AnyAgent（team/org/foreign）返回空。"""
-    engine = getattr(handle, "_engine", None)
-    if engine is None:
-        return []
-    msgs = getattr(getattr(engine, "state", None), "messages", None) or []
-    for m in reversed(msgs):
-        if getattr(m, "role", None) != "assistant":
-            continue
-        content = getattr(m, "content", None)
-        if not isinstance(content, list):
-            return []
-        return [
-            p.model_dump() if hasattr(p, "model_dump") else dict(p)
-            for p in content
-            if _part_type_of(p) != "text"
-        ]
-    return []
-
-
 # ---------- 会话延续：协作历史（与主 Agent 独立） ----------
 
 def _history_text(records: List[dict]) -> str:
@@ -102,16 +53,22 @@ def _history_text(records: List[dict]) -> str:
         lines.append(f"第{i}次任务：{r['task']}")
         lines.append(f"你的结论：{r['answer']}")
         if r.get("files"):
-            lines.append("你产出的文件：\n" + _file_refs_text(r["files"]))
+            lines.append("你产出的文件（workspace）：\n" + "\n".join(f"- {p}" for p in r["files"]))
     return "\n".join(lines)
 
 
-def _build_sub_input(task: str, files: List[dict], history: str) -> Any:
-    """组装子 run 输入：文本（含延续历史）+ 文件 parts（多模态透传）。"""
-    text = task if not history else f"{history}\n\n【本次新任务】\n{task}"
-    if files:
-        return [{"type": "text", "text": text}] + list(files)
-    return text
+def _build_sub_input(task: str, history: str) -> str:
+    """组装子 run 输入文本（含延续历史）；文件不进消息——统一走共享 workspace。"""
+    return task if not history else f"{history}\n\n【本次新任务】\n{task}"
+
+
+# ---------- workspace 快照 diff：委派期间的产出文件 ----------
+
+async def _ws_snapshot(ws: Any) -> Set[str]:
+    try:
+        return set(await ws.list())
+    except Exception:  # noqa: BLE001
+        return set()
 
 
 # ---------- 工具工厂 ----------
@@ -129,8 +86,8 @@ def create_agent_tool(
         clean = re.sub(r"[^a-zA-Z0-9_-]", "_", agent.name)
         name = f"delegate_to_{clean}"
     base_desc = (
-        f"把任务委派给子 Agent「{agent.name}」独立完成，返回其最终结论与产出文件引用。"
-        f"主 Agent 收到的文件默认随任务透传。"
+        f"把任务委派给子 Agent「{agent.name}」独立完成，返回其最终结论与产出文件清单。"
+        f"主 Agent 的 workspace（共享文件空间）默认共享给子 Agent，双方在同一空间读写文件。"
     )
     if persistent:
         base_desc += " 支持命名会话（args.session）：同名会话自动延续此前协作历史，与主 Agent 上下文相互独立。"
@@ -143,12 +100,12 @@ def create_agent_tool(
     # background：进行中的后台工单
     _tickets: Dict[str, dict] = {}
 
-    def _collect_text(task_text: str, result: Any, session_id: str, out_files: List[dict]) -> str:
+    def _collect_text(result: Any, session_id: str, produced: List[str]) -> str:
         status = getattr(result, "status", "completed")
         if status == "completed":
             text = getattr(result, "output", None) or "(子任务完成但没有输出)"
-            if out_files:
-                text += "\n\n【产出文件】\n" + _file_refs_text(out_files)
+            if produced:
+                text += "\n\n【产出文件（workspace 共享空间）】\n" + "\n".join(f"- {p}" for p in produced)
             return text
         if status == "paused":
             return (
@@ -160,29 +117,37 @@ def create_agent_tool(
         err = getattr(result, "error", None)
         return f"子任务失败：{err.message if err else '未知原因'}"
 
-    async def _run_and_collect(args: dict, ctx: Any, key: str, session_id: str, files: List[dict]) -> Tuple[Any, List[dict]]:
+    async def _run_and_collect(
+        args: dict, ctx: Any, key: str, session_id: str,
+        ws: Any, share_files: bool,
+    ) -> Tuple[Any, List[str]]:
         task = str(args.get("task") or "")
         history = _history_text(_sessions.get(key, [])) if key else ""
-        sub_input = _build_sub_input(task, files, history)
-        run = agent.run(
-            sub_input,
-            {
-                "session_id": session_id,
-                "parent_run_id": ctx.run.run_id,
-                "depth": ctx.run.depth + 1,
-                "signal": ctx.signal,
-            },
-        )
+        sub_input = _build_sub_input(task, history)
+        sub_opts: Dict[str, Any] = {
+            "session_id": session_id,
+            "parent_run_id": ctx.run.run_id,
+            "depth": ctx.run.depth + 1,
+            "signal": ctx.signal,
+        }
+        # workspace 共享：主/子 Agent 在同一空间读写文件（同环境共享实例；异构走同一服务端点）
+        before: Set[str] = set()
+        if ws is not None and share_files:
+            sub_opts["workspace"] = ws
+            before = await _ws_snapshot(ws)
+        run = agent.run(sub_input, sub_opts)
         result = await run
-        out_files = _output_files_of(run)
+        produced: List[str] = []
+        if ws is not None and share_files:
+            produced = sorted((await _ws_snapshot(ws)) - before)
         status = getattr(result, "status", "completed")
         if key and status == "completed":
             _sessions.setdefault(key, []).append({
                 "task": task,
                 "answer": getattr(result, "output", None) or "(无输出)",
-                "files": out_files,
+                "files": produced,
             })
-        return result, out_files
+        return result, produced
 
     async def execute(args: dict, ctx: Any) -> str:
         if ctx.run.depth >= max_depth:
@@ -200,21 +165,20 @@ def create_agent_tool(
                 return f"未知 ticketId：{wait_id}（已有：{known}）"
             timeout = float(args.get("timeout_sec") or 300)
             try:
-                result, out_files = await asyncio.wait_for(ticket["task"], timeout=timeout)
+                result, produced = await asyncio.wait_for(ticket["task"], timeout=timeout)
             except asyncio.TimeoutError:
                 return f"后台任务 {wait_id} 仍在执行（已等待 {timeout:g}s），可稍后再收取"
             except Exception as e:  # noqa: BLE001
                 return f"后台任务 {wait_id} 执行失败：{e}"
-            return _collect_text(str(ticket.get("task_text") or ""), result, ticket["session_id"], out_files)
+            return _collect_text(result, ticket["session_id"], produced)
 
         task = str(args.get("task") or "")
         if not task:
             return "请提供 task（后台收取结果则传 wait=ticketId）"
 
-        # 文件透传：默认把主 Agent 收到的文件全部带给子 Agent
-        files: List[dict] = []
-        if args.get("files", True) not in (False, "none", "false", "0"):
-            files = _files_of_input(getattr(ctx.run, "input", None))
+        # workspace 共享开关（默认共享；files=false 关闭）
+        ws = getattr(ctx.run, "workspace", None)
+        share_files = args.get("files", True) not in (False, "none", "false", "0")
 
         # 会话延续：命名会话跨调用复用协作历史（独立于主 Agent）；否则每次委派全新会话
         key = str(args.get("session") or "") if persistent else ""
@@ -227,7 +191,7 @@ def create_agent_tool(
         if background:
             tid = f"t-{uuid.uuid4().hex[:6]}"
             _tickets[tid] = {
-                "task": asyncio.create_task(_run_and_collect(args, ctx, key, session_id, files)),
+                "task": asyncio.create_task(_run_and_collect(args, ctx, key, session_id, ws, share_files)),
                 "task_text": task,
                 "session_id": session_id,
             }
@@ -236,8 +200,8 @@ def create_agent_tool(
                 f"期间可继续其他工作；完成后调用本工具传 {{\"wait\": \"{tid}\"}} 收取结论。"
             )
 
-        result, out_files = await _run_and_collect(args, ctx, key, session_id, files)
-        return _collect_text(task, result, session_id, out_files)
+        result, produced = await _run_and_collect(args, ctx, key, session_id, ws, share_files)
+        return _collect_text(result, session_id, produced)
 
     class _T:
         pass
@@ -258,7 +222,7 @@ def create_agent_tool(
             },
             "files": {
                 "type": "boolean",
-                "description": "是否把主 Agent 收到的文件透传给子 Agent（默认 true）",
+                "description": "是否把主 Agent 的 workspace 共享给子 Agent（默认 true）——子 Agent 在同一空间读写文件，产出经文件清单回传",
             },
             "wait": {
                 "type": "string",

@@ -90,9 +90,14 @@ print(result["output"])         # 主管最终答复
 第 3 轮主管：联调通过 → 直接输出最终答复
 ```
 
-## 文件透传
+## 文件共享（workspace）
 
-org 收到的输入若含多模态文件（content parts），主管与每次委派的下属输入都会带上这些文件。
+org 配置 workspace（`AgentConfig.workspace` 或委派 run 的 `opts.workspace`）后，主管与所有下属在同一空间读写文件：
+
+- org 收到的输入若含多模态文件，自动落入 workspace（消息中替换为文本占位）
+- 主管与每次委派的下属 run 共享同一 workspace；下属任务文本自动附上当前可读文件清单
+- 下属用 `ws_read` 读取输入、用 `ws_write` 写入产出（需注册 `create_workspace_tools(ws)`）
+- 异构环境：成员用 `HttpWorkspace` 指向同一上层 Workspace 服务（`serve_workspace`）
 
 ## 返回结构
 

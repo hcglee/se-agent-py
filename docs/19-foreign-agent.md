@@ -62,8 +62,9 @@ def create_foreign_agent(
 - `name`：本地代理名
 - `url`：远程 Agent 端点
 - `call_fn`：异步函数 `(url, input, opts) -> str`，实际发起远程调用。
-  透传文件时 `input` 可能是 content parts 列表（文本 part + 文件 part），
-  业务侧自行序列化（如 JSON.stringify 后 POST）；纯文本任务时 `input` 为 str
+  `opts.workspace` 携带共享文件空间（异构环境：远端用 `HttpWorkspace(url)` 指向同一
+  上层 Workspace 服务，与主 Agent 抽象成同一空间）；透传文件时 `input` 可能是
+  content parts 列表（业务侧自行序列化，如 JSON.stringify 后 POST）；纯文本任务时 `input` 为 str
 - `description`：可选，作为工具描述时使用
 
 ## 远程 Agent 服务的契约

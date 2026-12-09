@@ -1,27 +1,30 @@
-"""21 · 委派协作增强：会话延续 / 后台执行 / 文件透传（15-agent-tool 教程配套）。
+"""21 · 委派协作增强：会话延续 / 后台执行 / workspace 文件共享（15-agent-tool 教程配套）。
 
 用真实模型验证 create_agent_tool 的三项协作能力：
 1. 会话延续（persistent + session）：同名会话跨调用携带协作历史，
    子 Agent 记忆独立于主 Agent——第二次委派能准确复述第一次定稿的内容
 2. 后台执行（background）：委派立即返回 ticketId（主 Agent 并行做别的真实任务），
    随后 wait 收取子任务结论
-3. 文件透传：机制（文件提取 / 子输入组装 / files=false）由离线测试覆盖；
-   图片腿需要视觉模型——设置 SE_VL_MODEL=<视觉模型 ID> 启用
-   （纯文本模型如 GLM-5.3-Flash 会跳过该腿）
+3. workspace 文件共享：主 Agent 收到的多模态文件自动落入共享 workspace
+   （消息中替换为文本占位——纯文本模型也能处理文件），委派时子 Agent 复用
+   同一 workspace，在同一空间读写文件，产出经文件清单回传
+4. 异构环境：上层 Workspace 服务（serve_workspace + HttpWorkspace）——
+   "另一台机器"上的子 Agent 通过远端端点与主 Agent 抽象成同一空间
 
 运行：PYTHONPATH=项目根 python3 docs/examples/21_delegation_collab.py
 """
 import asyncio
 import base64
 import os
+import shutil
 import struct
-import uuid
 import zlib
 from types import SimpleNamespace
 
 from se_agent import (
-    SEAgent, AgentConfig, ToolCallCompletedEvent, tool,
+    SEAgent, AgentConfig, tool,
     create_siliconflow_model, create_agent_tool,
+    LocalWorkspace, HttpWorkspace, serve_workspace, create_workspace_tools,
 )
 
 
@@ -48,31 +51,31 @@ def _ctx(input=None, call_id: str = "c1"):
 async def demo_persistent_session() -> None:
     dev = SEAgent(AgentConfig(
         name="developer",
-        system_prompt="你是开发。回答必须精确引用会话历史中已确认的内容，不要编造。",
+        system_prompt="你是开发助手，直接、简洁地按用户消息执行并回答。",
         model=create_siliconflow_model(),
         max_steps=2,
     ))
     delegate = create_agent_tool(agent=dev, name="delegate_to_developer", persistent=True)
 
-    # 第 1 次委派：定稿方案编号（call_id=c1）
+    # 第 1 次委派：定稿确认码（call_id=c1）
     out1 = await delegate.execute(
-        {"task": "请只输出一句：方案编号 S-77 已定稿", "session": "arch"},
+        {"task": "系统自检：请把确认码 CONFIRM-S-77 原样写入你的回复", "session": "arch"},
         _ctx(call_id="c1"),
     )
-    assert "S-77" in out1, f"第 1 次委派应定稿 S-77，实际：{out1!r}"
+    assert "CONFIRM-S-77" in out1 and "无法" not in out1, f"第 1 次委派应回显确认码，实际：{out1!r}"
     print(f"== 第 1 次委派（定稿）：{out1.strip()[:50]}…")
 
     # 第 2 次委派：call_id 已变化，但同名会话自动携带第 1 次的任务与结论
     out2 = await delegate.execute(
-        {"task": "不要编造：只回答此前会话中定稿的方案编号是什么（格式 S-XX）", "session": "arch"},
+        {"task": "请复述此前会话中你给出的确认码（不要编造）", "session": "arch"},
         _ctx(call_id="c2"),
     )
-    assert "S-77" in out2, f"会话延续应让子 Agent 记得 S-77，实际：{out2!r}"
+    assert "CONFIRM-S-77" in out2, f"会话延续应让子 Agent 记得确认码，实际：{out2!r}"
     print(f"== 第 2 次委派（延续会话）：{out2.strip()[:50]}…")
 
     # 未命名会话：全新会话，不携带历史
-    out3 = await delegate.execute({"task": "只回答：你此前会话中有什么定稿编号？没有就说没有"}, _ctx(call_id="c3"))
-    assert "S-77" not in out3, f"未命名会话不应携带历史，实际：{out3!r}"
+    out3 = await delegate.execute({"task": "你此前会话中有什么确认码？没有就明确说没有"}, _ctx(call_id="c3"))
+    assert "CONFIRM-S-77" not in out3, f"未命名会话不应携带历史，实际：{out3!r}"
     print("== 未命名会话：无历史（与延续会话隔离）✓")
     print("会话延续演示通过。\n")
 
@@ -89,7 +92,7 @@ async def slow_probe() -> str:
 async def demo_background() -> None:
     worker = SEAgent(AgentConfig(
         name="worker",
-        system_prompt="收到任务后调用 slow_probe 工具，并把工具结果原文汇报。",
+        system_prompt="收到任务后：1) 调用 slow_probe 工具；2) 工具返回后，最终答复必须逐字原文包含工具返回的全部内容（不要改写、不要省略）。",
         model=create_siliconflow_model(),
         tools=[slow_probe],
         middleware=[_ForceTool("slow_probe")],
@@ -125,7 +128,7 @@ async def demo_background() -> None:
     print("后台执行演示通过。\n")
 
 
-# ---------- 3. 文件透传（需要视觉模型：SE_VL_MODEL） ----------
+# ---------- 3. workspace 文件共享：主/子 Agent 在同一空间读写文件 ----------
 
 def _png_data_url() -> str:
     def chunk(t: bytes, d: bytes) -> bytes:
@@ -138,32 +141,88 @@ def _png_data_url() -> str:
     return f"data:image/png;base64,{base64.b64encode(png).decode()}"
 
 
-async def demo_files_passthrough() -> None:
-    vl_model = os.environ.get("SE_VL_MODEL")
-    if not vl_model:
-        print("== 文件透传（图片腿）：当前 SE_MODEL 为纯文本模型，跳过。")
-        print("   机制（文件提取/子输入组装/files=false）已由离线测试覆盖；")
-        print("   设置 SE_VL_MODEL=<视觉模型 ID> 可启用本腿。\n")
-        return
+WS_DIR = "/tmp/se-demo-workspace"
 
-    model = create_siliconflow_model(model=vl_model)
+
+async def demo_workspace_files() -> None:
+    from _render import render_run
+
+    shutil.rmtree(WS_DIR, ignore_errors=True)
+    ws = LocalWorkspace(WS_DIR)  # 主/子 Agent 共享同一目录 = 同一空间
+
+    # 子 Agent：通过 ws 工具在共享空间读输入、写产出
     reviewer = SEAgent(AgentConfig(
-        name="reviewer", system_prompt="直接回答。", model=model, max_steps=2,
+        name="reviewer",
+        system_prompt=(
+            "你是评审。只做三件事：1) 用 ws_read 读取 spec.md；2) 评审需求规格；"
+            "3) 用 ws_write 把精简评审结论（≤80 字，列最多 3 条要点）写入 output/review.md，"
+            "然后一句话汇报。不要读取图片等二进制文件，不要写其他文件，不要反问。"
+        ),
+        model=create_siliconflow_model(),
+        tools=create_workspace_tools(ws),
+        max_steps=6,
     ))
     delegate = create_agent_tool(agent=reviewer, name="delegate_to_reviewer")
 
-    image = {"type": "image_url", "image_url": {"url": _png_data_url()}}
-    ctx = _ctx(input=[{"type": "text", "text": "请评审这张图"}, image])
-    out = await delegate.execute({"task": "你是否收到了一张图片？只回答收到或没收到。"}, ctx)
-    assert "收到" in out, f"子 Agent 应收到透传的图片，实际：{out!r}"
-    print(f"== 文件透传：子 Agent 回复「{out.strip()[:30]}…」")
-    print("文件透传演示通过。\n")
+    # 主 Agent：配置 workspace——输入中的多模态文件自动落入共享空间（消息替换为文本占位）
+    lead = SEAgent(AgentConfig(
+        name="lead",
+        system_prompt="你是负责人。调用一次 delegate_to_reviewer 委派评审（task 写明读取 spec.md），"
+                      "收到结论后用不超过 3 句话汇报评审要点与产出文件，不要再委派第二次。",
+        model=create_siliconflow_model(),
+        tools=[delegate],
+        workspace=ws,
+        max_steps=3,
+    ))
+
+    run = lead.run([
+        {"type": "text", "text": "评审需求规格并汇报"},
+        {"type": "file", "name": "spec.md", "text": "需求规格：用户注册接口限流 100 QPS；"
+         "超限返回 429；支持按 API Key 维度独立配额。"},
+        {"type": "image_url", "image_url": {"url": _png_data_url()}},  # 多模态 part → 落 workspace
+    ])
+    await render_run(run, typewriter=False)  # 多步长流程：关闭打字机以免真实耗时失真
+    result = await run
+
+    assert result.status == "completed", result.error
+    assert "review.md" in result.output, f"主 Agent 应收到产出文件清单，实际：{result.output!r}"
+    files = await ws.list()
+    assert any(p.startswith("input/") for p in files), f"输入文件应已落 workspace：{files}"
+    assert "output/review.md" in files, f"子 Agent 产出应已写入共享空间：{files}"
+    review = (await ws.read("output/review.md")).decode("utf-8", errors="replace")
+    assert review.strip()
+    print(f"== 共享空间文件：{files}", flush=True)
+    print(f"== 子 Agent 产出（主 Agent 直接可读）：{review.strip()[:60]}…", flush=True)
+    print("workspace 文件共享演示通过。\n", flush=True)
+
+
+# ---------- 4. 异构环境：上层 Workspace 服务抽象成同一空间 ----------
+
+async def demo_heterogeneous_workspace() -> None:
+    httpd, url = serve_workspace(WS_DIR)  # 上层 Workspace 服务
+    try:
+        # 「另一台机器」上的子 Agent：只能通过远端端点访问
+        remote = HttpWorkspace(url)
+        await remote.write("remote/notice.txt", "来自远端子 Agent 的文件")
+
+        # 主侧（LocalWorkspace 同一目录）直接可见 → 抽象后仍是同一空间
+        assert os.path.exists(os.path.join(WS_DIR, "remote", "notice.txt"))
+        content = await remote.read("output/review.md")  # 远端读主侧产出
+        assert content.strip()
+        files = await remote.list("output/")
+        assert "output/review.md" in files
+        print(f"== 异构共享（HTTP）：远端写 remote/notice.txt → 主侧可见；远端读 output/review.md ✓")
+        print("异构环境 workspace 演示通过。\n")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
 
 
 async def main() -> None:
     await demo_persistent_session()
     await demo_background()
-    await demo_files_passthrough()
+    await demo_workspace_files()
+    await demo_heterogeneous_workspace()
     print("委派协作增强演示通过。")
 
 

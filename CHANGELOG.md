@@ -1,46 +1,61 @@
 # 变更日志
 
-## [Unreleased] — 2026-12-09 委派协作增强（文件透传 / 会话延续 / 后台执行 / org 并行）
+## [Unreleased] — 2026-12-09 委派协作增强（workspace 文件共享 / 会话延续 / 后台执行 / org 并行）
+
+### 新增 Workspace（se_agent/workspace.py）——文件透传的 workspace 方案
+
+主/子 Agent 在同一空间下工作，解决多 Agent 协作的文件透传：
+
+- **同环境**：主/子 Agent 共享同一 Workspace 实例（`LocalWorkspace` 落同一目录）
+- **异构环境**（不在同一进程/主机）：上层 Workspace 服务 `serve_workspace`（stdlib 守护线程）
+  + `HttpWorkspace` 客户端指向同一端点——抽象后仍是"同一空间"
+- **输入落盘**：run 输入中的多模态 parts 由 runner 自动落入 `input/` 并替换为文本占位
+  （纯文本模型也能处理文件）；外链 URL 尽力下载（失败占位不中断）
+- **产出回收**：委派期间 workspace 快照 diff → 产出文件清单回传主 Agent
+- `create_workspace_tools(ws)`：ws_list / ws_read / ws_write 三个 dict 形态工具；
+  路径越界（..）拒绝
+- `AgentConfig.workspace` / `RunOptions.workspace` / `RunContext.workspace` 全链路注入；
+  委派/团队/组织默认把主 Agent 的 workspace 传给子 run
 
 ### create_agent_tool（tools/agent_tool.py）
 
-- **文件透传**：主 run 输入中的多模态文件（image_url / input_audio / custom parts）
-  默认随任务透传给子 Agent（`args.files=false` 关闭）；子 Agent 产出文件
-  以引用清单回传主 Agent（主 Agent 只收结论 + 文件引用）
+- **workspace 共享**：主 Agent 的 workspace 默认共享给子 Agent（`args.files=false` 关闭）；
+  产出文件经快照 diff 以清单回传（主 Agent 只收结论 + 文件清单）
 - **会话延续**（`persistent=True`）：按 `args.session` 命名会话保存协作历史
-  （任务→结论→产出文件），同名会话再次委派自动注入历史——子 Agent 记忆
-  与主 Agent 相互独立
+  （任务→结论→产出文件），同名会话跨调用自动注入——子 Agent 记忆与主 Agent 相互独立
 - **后台执行**（`background=True`）：委派立即返回 ticketId（主 Agent 可先做别的），
   `args.wait=ticketId` 收取结论（timeout_sec 可配）
-- 新增 `split_input_files`（输入拆解：文本 vs 文件 parts）供 team/org 复用
 
-### Team（team/team.py）
+### Team / Org（team/team.py, team/org.py）
 
-- 成员发言输入 = 会议文本 + 团队收到的文件 parts（多模态透传）
-
-### Org（team/org.py）
-
-- **并行委派（fan-out/join）**：主管一轮多个 `@点名` → `asyncio.gather` 并行执行，
-  全部汇报同轮回账；`_parse_route` 升级为 `_parse_routes`（多成员解析 + 同轮去重）
-- 主管与下属输入均透传文件 parts；主管提示词说明并行委派格式
+- 输入多模态文件落共享 workspace（消息替换为占位）；成员/主管/下属 run 共享同一 workspace
+- org 下属任务文本自动附当前可读文件清单；`create_team_tool` / `create_org_tool`
+  经 create_agent_tool 自动获得全部能力
+- **org 并行委派（fan-out/join）**：主管一轮多个 `@点名` → `asyncio.gather` 并行执行，
+  全部汇报同轮回账；`_parse_route` → `_parse_routes`（多成员解析 + 同轮去重）；
+  主管提示词说明并行委派格式
 
 ### Foreign agent（tools/foreign_agent.py）
 
-- 无代码改动：经 create_agent_tool 包装后自动获得三项能力；
-  call_fn 契约更新（透传文件时 input 可能为 content parts 列表，业务侧自行序列化）
+- 无代码改动：经 create_agent_tool 包装后自动获得全部能力；
+  `call_fn` 的 `opts.workspace` 携带共享空间（远端用 HttpWorkspace 指向同一服务）
+
+### 其他
+
+- `create_siliconflow_model` 支持 `SILICONFLOW_BASE_URL` / `SE_BASE_URL` 环境变量回退
+- `se_agent` 导出 `LocalWorkspace` / `HttpWorkspace` / `serve_workspace` / `create_workspace_tools`
 
 ### 测试与文档
 
+- 新增离线测试 6 项：workspace 共享 + 产出 diff、files=false、输入落盘（data URL/附件/坏 URL 占位）、
+  ws 工具读写与越界拒绝、persistent 命名会话延续、background ticket、org 多 @ 解析
 - 新增示例 [21_delegation_collab.py](docs/examples/21_delegation_collab.py)：真实模型验证
-  会话延续（S-77 复述）/ 后台执行（ticketId 立即返回 + 并行任务 + 收取）/ 文件透传
-  （图片腿需 SE_VL_MODEL 视觉模型，纯文本模型自动跳过并说明）
-- `create_siliconflow_model` 支持 `SILICONFLOW_BASE_URL` / `SE_BASE_URL` 环境变量回退
-- 新增离线测试 4 项：文件透传、files=false、persistent 命名会话延续、
-  background ticket 提交/收取/未知 ID、org 多 @ 解析（含去重）
-- 文档：15-agent-tool.md（三项能力章节）、17-org.md（并行委派/文件透传）、
-  19-foreign-agent.md（call_fn input 契约）、docs/README.md（示例索引 + org 并行说明）
-- 验证：pytest 45/45 通过；示例 21 真实模型通过；org 并行委派真实模型验证
-  （第 1 轮并行委派 2 成员 → 汇报齐全后联调）；07/08/17 既有示例无回归
+  会话延续（确认码复述）/ 后台执行（ticketId 立即返回 + 并行任务 + 收取）/
+  workspace 文件共享（多模态输入落盘 + 子 Agent 读写产出）/ 异构环境（HTTP workspace 双端读写）
+- 文档：15-agent-tool.md（workspace 章节）、17-org.md（文件共享）、19-foreign-agent.md
+  （call_fn workspace 契约）、01-model.md（base_url 回退）、README 示例索引、CHANGELOG
+- 验证：pytest 47/47 通过；示例 21 真实模型两次全过；
+  org 并行委派真实模型验证（第 1 轮并行委派 2 成员 → 汇报齐全后联调）；07/08/17 既有示例无回归
 
 ## [Unreleased] — 2026-12-09 策略裁决类型化（StepDecision）
 

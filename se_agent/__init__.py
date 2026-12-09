@@ -23,6 +23,12 @@ from .core.types.content import (
     TextPart,
     text_content_of,
 )
+from .workspace import (
+    HttpWorkspace,
+    LocalWorkspace,
+    create_workspace_tools,
+    serve_workspace,
+)
 from .core.types.events import (
     ExternalInputRequiredEvent,
     HeartbeatEvent,

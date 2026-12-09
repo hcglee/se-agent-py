@@ -868,32 +868,118 @@ def _tool_ctx(input: Any = None, depth: int = 0, call_id: str = "c1"):
 
 
 @pytest.mark.asyncio
-async def test_agent_tool_passes_files_to_subagent():
-    """默认把主 run 输入中的非文本 parts 透传给子 Agent；files=false 关闭。"""
+async def test_agent_tool_shares_workspace_with_subagent():
+    """workspace 共享：子 run 收到同一 workspace 实例（同一空间）；产出文件经 diff 回传。"""
+    import os
+    import tempfile
+
+    from se_agent import LocalWorkspace
     from se_agent.tools.agent_tool import create_agent_tool
 
-    image_part = {"type": "image_url", "image_url": {"url": "http://x/a.png"}}
-    stub = _StubAgent(outputs=["已收到文件并完成"])
+    class _WritingHandle(_StubRunHandle):
+        def __await__(self):
+            async def _wait():
+                from se_agent.core.types.run import AgentRunResult
+
+                await self._ws.write("output/review.md", "评审结论")  # 子 Agent 在共享空间写产出
+                return AgentRunResult(run_id=self.run_id, status="completed", steps=1, output=self._output)
+
+            return _wait().__await__()
+
+    class _WritingStub(_StubAgent):
+        def __init__(self, ws):
+            super().__init__(outputs=["评审完成"])
+            self._ws = ws
+
+        def run(self, input: Any, opts: Optional[dict] = None) -> Any:
+            self.calls.append({"input": input, "opts": dict(opts or {})})
+            h = _WritingHandle(f"结论-{len(self.calls)}", uuid.uuid4().hex)
+            h._ws = self._ws
+            return h
+
+    tmp = tempfile.mkdtemp(prefix="se-ws-tool-")
+    ws = LocalWorkspace(tmp)
+    await ws.write("input/spec.md", "需求规格")
+
+    stub = _WritingStub(ws)
     tool = create_agent_tool(agent=stub, name="delegate")
+    ctx = _tool_ctx()
+    ctx.run.workspace = ws
+    out = await tool.execute({"task": "评审 spec"}, ctx)
+    assert stub.calls[0]["opts"].get("workspace") is ws  # 同一实例 = 同一空间
+    assert "output/review.md" in out  # 产出文件清单回传主 Agent
+    assert os.path.exists(os.path.join(tmp, "output", "review.md"))
 
-    ctx = _tool_ctx(input=[{"type": "text", "text": "看这张图"}, image_part])
-    out = await tool.execute({"task": "识别图中内容"}, ctx)
-    assert "已收到文件并完成" in out
-
-    sent = stub.calls[0]["input"]
-    assert isinstance(sent, list)
-    assert sent[0]["type"] == "text" and "识别图中内容" in sent[0]["text"]
-    assert image_part in sent[1:]
-
-    # files=false：不透传，纯文本
+    # files=false：不共享 workspace
     stub2 = _StubAgent()
     tool2 = create_agent_tool(agent=stub2, name="delegate")
-    await tool2.execute({"task": "纯文本任务", "files": False}, _tool_ctx(input=[image_part]))
-    assert stub2.calls[0]["input"] == "纯文本任务"
+    await tool2.execute({"task": "纯文本任务", "files": False}, ctx)
+    assert "workspace" not in stub2.calls[0]["opts"]
 
-    # 主输入无文件：退化为纯文本
-    await tool.execute({"task": "没有文件的任务"}, _tool_ctx(input="普通文本"))
-    assert stub.calls[1]["input"] == "没有文件的任务"
+    # 主 run 无 workspace：委派退化为纯文本（不共享）
+    stub3 = _StubAgent()
+    tool3 = create_agent_tool(agent=stub3, name="delegate")
+    await tool3.execute({"task": "无 workspace 任务"}, _tool_ctx())
+    assert "workspace" not in stub3.calls[0]["opts"]
+
+
+@pytest.mark.asyncio
+async def test_workspace_ingest_input_files():
+    """run 输入文件落 workspace：data URL 解码 / 附件文本写入 / 下载失败占位 / str 原样。"""
+    import base64
+    import os
+    import struct
+    import tempfile
+    import zlib
+
+    from se_agent import LocalWorkspace
+    from se_agent.workspace import ingest_input_files
+
+    def chunk(t: bytes, d: bytes) -> bytes:
+        c = t + d
+        return struct.pack(">I", len(d)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
+
+    png = chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) \
+        + chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00")) + chunk(b"IEND", b"")
+    b64 = base64.b64encode(png).decode()
+
+    tmp = tempfile.mkdtemp(prefix="se-ws-ing-")
+    ws = LocalWorkspace(tmp)
+    input = [
+        {"type": "text", "text": "看文件"},
+        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+        {"type": "file", "name": "spec.md", "text": "需求正文"},
+        {"type": "image_url", "image_url": {"url": "http://127.0.0.1:1/x.png"}},  # 下载必败 → 占位
+    ]
+    new_input, stored = await ingest_input_files(input, ws)
+    assert len(stored) == 2  # png + spec.md 落盘；坏 URL 仅占位
+    assert all(p["type"] == "text" for p in new_input)  # 消息中全部替换为文本占位
+    assert any("spec.md" in p["text"] for p in new_input)
+    assert os.path.exists(os.path.join(tmp, stored[0]))
+
+    same, empty = await ingest_input_files("纯文本", ws)
+    assert same == "纯文本" and empty == []
+
+
+@pytest.mark.asyncio
+async def test_workspace_tools_roundtrip():
+    """ws_list / ws_read / ws_write 工具读写共享空间；路径越界被拒。"""
+    import tempfile
+
+    import pytest
+
+    from se_agent import LocalWorkspace, create_workspace_tools
+
+    ws = LocalWorkspace(tempfile.mkdtemp(prefix="se-ws-tools-"))
+    tools = {t["name"]: t for t in create_workspace_tools(ws)}
+
+    wrote = await tools["ws_write"]["execute"]({"path": "output/a.md", "content": "hello"}, None)
+    assert "output/a.md" in wrote
+    assert await tools["ws_read"]["execute"]({"path": "output/a.md"}, None) == "hello"
+    assert "output/a.md" in await tools["ws_list"]["execute"]({}, None)
+
+    with pytest.raises(ValueError):
+        await tools["ws_read"]["execute"]({"path": "../escape"}, None)  # 越界拒绝
 
 
 @pytest.mark.asyncio

@@ -53,6 +53,7 @@ class RunContext(Protocol):
     input: Optional[str]
     vars: Optional[Dict[str, str]]
     context: Optional[Dict[str, Any]]
+    workspace: Optional[Any]  # Workspace 实例（主/子 Agent 共享的文件空间；未配置为 None）
     resumed: bool
 
 
@@ -145,6 +146,7 @@ class AgentConfig(BaseModel):
     max_buffered: Optional[int] = 2000  # 事件缓冲上限（0 = 无界）
     serialize_same_session: Optional[bool] = False  # 同一会话串行排队
     event_spill_dir: Optional[Any] = "default"  # 事件溢出落盘目录；None 关闭；"default" 用系统临时目录
+    workspace: Optional[Any] = None  # Workspace（LocalWorkspace/HttpWorkspace）：主/子 Agent 共享的文件空间
 
 
 class RunOptions(BaseModel):
@@ -164,6 +166,8 @@ class RunOptions(BaseModel):
     schema: Optional[Dict[str, Any]] = None  # JsonSchemaObject
     # Python 侧：signal 用 asyncio.Event 风格取消信号或任意有 cancelled 属性对象
     signal: Optional[Any] = None
+    # 本 run 使用的 Workspace（覆盖 AgentConfig.workspace）；主/子 Agent 传同一实例即共享空间
+    workspace: Optional[Any] = None
 
 
 class RunWarning(BaseModel):

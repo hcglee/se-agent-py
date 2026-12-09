@@ -47,12 +47,9 @@ def _member_input(task: str, member: Any, transcript: List[dict]) -> str:
     )
 
 
-def _member_run_input(member: Any, transcript: List[dict], base_text: str, files: List[dict]) -> Any:
-    """成员发言输入：会议文本 + 团队收到的文件 parts（多模态透传）。"""
-    text = _member_input(base_text, member, transcript)
-    if not files:
-        return text
-    return [{"type": "text", "text": text}] + list(files)
+def _member_run_input(member: Any, transcript: List[dict], base_text: str) -> str:
+    """成员发言输入：会议文本（含 workspace 文件占位说明）。文件不进消息——统一走共享 workspace。"""
+    return _member_input(base_text, member, transcript)
 
 
 def create_team(options: Dict[str, Any]) -> Any:
@@ -147,8 +144,19 @@ class _TeamRunImpl:
     async def _execute(self) -> dict:
         members = self._options["members"]
         from ..tools.agent_tool import split_input_files
+        from ..workspace import ingest_input_files
 
-        base_text, files = split_input_files(self._input)
+        # 输入文件落共享 workspace（主/成员在同一空间读写）；无 workspace 时仅保留文本
+        ws = self._run_opts.get("workspace")
+        if not isinstance(self._input, str):
+            text_part, file_parts = split_input_files(self._input)
+            base_text = text_part
+            if ws is not None and file_parts:
+                _new_input, stored = await ingest_input_files(self._input, ws)
+                if stored:
+                    base_text = f"{text_part}\n\n【收到的文件（已存入共享 workspace，可用 ws 工具读取）】\n" + "\n".join(f"- {p}" for p in stored)
+        else:
+            base_text = self._input
         usage_total = None
         try:
             for round in range(1, self._max_rounds + 1):
@@ -160,11 +168,12 @@ class _TeamRunImpl:
                 if not member:
                     raise ValueError(f"发言策略返回了未知成员：{speaker}")
                 member_run = member["agent"].run(
-                    _member_run_input(member, self._ledger, base_text, files),
+                    _member_run_input(member, self._ledger, base_text),
                     {
                         "session_id": self._run_opts.get("session_id") or f"team:{self.run_id}:{round}-{member['name']}",
                         "depth": self._run_opts.get("depth", 0) + 1,
                         "context": self._run_opts.get("context"),
+                        **({"workspace": ws} if ws is not None else {}),
                     },
                 )
                 pump = asyncio.create_task(_pump_agent(member_run, self._channel))

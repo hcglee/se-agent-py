@@ -60,32 +60,70 @@ def create_agent_tool(
     ...
 ```
 
-## 文件透传（多模态）
+## workspace 文件共享
 
-主 Agent 收到的文件（输入消息中的非文本 content parts：`image_url` / `input_audio` / `custom`）
-**默认随任务透传**给子 Agent——模型无需记忆文件 ID，子 Agent 直接在输入中看到文件：
+多 Agent 协作的文件透传用 **workspace（共享文件空间）** 解决：主/子 Agent 在同一空间下读写文件。
+
+- **同环境**：主/子 Agent 直接共享同一个 Workspace 实例（`LocalWorkspace` 落同一目录）
+- **异构环境**（主/子 Agent 不在同一进程/主机）：通过上层 Workspace 服务
+  （`serve_workspace` + `HttpWorkspace`）指向同一端点——抽象后仍是"同一空间"
+- 主 Agent 的 workspace **默认共享**给子 Agent（`args.files=false` 关闭）；
+  子 Agent 的产出文件经 workspace 快照 diff 以清单回传主 Agent
 
 ```python
-run = main_agent.run([
-    {"type": "text", "text": "分析这张架构图，给出评审意见"},
-    {"type": "image_url", "image_url": {"url": "https://example.com/arch.png"}},
+from se_agent import SEAgent, AgentConfig, create_agent_tool, LocalWorkspace, create_workspace_tools
+
+ws = LocalWorkspace("./team-workspace")          # 共享空间
+
+reviewer = SEAgent(AgentConfig(
+    name="reviewer",
+    system_prompt="用 ws_read 读取输入文件评审，用 ws_write 写入 output/review.md",
+    model=model,
+    tools=create_workspace_tools(ws),            # ws_list / ws_read / ws_write
+    workspace=ws,                                # 子 Agent 自身也配置同一空间
+))
+delegate = create_agent_tool(agent=reviewer)     # 委派时自动共享 workspace
+
+lead = SEAgent(AgentConfig(
+    name="lead",
+    system_prompt="委派评审任务，汇报结论与产出文件",
+    model=model,
+    tools=[delegate],
+    workspace=ws,                                # 主 Agent 配置 workspace
+))
+
+# 主 Agent 收到的多模态文件自动落入 workspace（消息中替换为文本占位——纯文本模型也能处理文件）
+run = lead.run([
+    {"type": "text", "text": "评审需求规格"},
+    {"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}},
+    {"type": "file", "name": "spec.md", "text": "需求正文…"},
 ])
-# 主 Agent 调 delegate_to_reviewer({"task": "评审这张架构图"}) 时，
-# 图片自动出现在子 Agent 的输入中
 ```
 
-- `args.files=false` 可关闭透传（纯文本任务）
-- 子 Agent 的**产出文件**（最终消息中的非文本 parts）以引用清单回传主 Agent：
+委派结果形态（主 Agent 只收结论 + 产出文件清单，不收中间过程）：
 
 ```
-方案已完成，评审结论如下：…
+评审结论：…
 
-【产出文件】
-- 文件（review.md）：https://…/review.md
+【产出文件（workspace 共享空间）】
+- output/review.md
 ```
 
-> 框架没有文件系统/存储层；"文件"即消息中的 content parts（URL 或内联数据）。
-> 任意本地路径上传需要文件存储层支持。
+**异构环境**：远端子 Agent 用 `HttpWorkspace` 访问同一空间——
+
+```python
+from se_agent import serve_workspace, HttpWorkspace
+
+httpd, url = serve_workspace("./team-workspace")     # 上层 Workspace 服务（守护线程）
+remote = HttpWorkspace(url)                          # "另一台机器"上的子 Agent 视角
+await remote.write("remote/notice.txt", "...")       # 主侧 LocalWorkspace 直接可见
+content = await remote.read("output/review.md")      # 远端读主侧产出
+httpd.shutdown()
+```
+
+> run 输入中的多模态 parts（data URL / 附件文本）由 runner 自动落入 `input/` 目录并替换为文本占位；
+> 外链 URL 尽力下载（失败则占位注明原始 URL，不中断运行）。
+> foreign agent 的 `call_fn` 契约中 `opts.workspace` 同样携带共享空间。
 
 ## 会话延续（persistent）
 
@@ -136,7 +174,7 @@ delegate({"task": "无关新任务"})
 
 - `task`：委派任务，必须**自包含**（子 Agent 看不到主 Agent 的对话历史）；收取后台结果时省略，改用 `wait`
 - `session`：命名会话 key（persistent 工具）
-- `files`：是否透传文件（默认 true）
+- `files`：是否把主 Agent 的 workspace 共享给子 Agent（默认 true）——子 Agent 在同一空间读写文件，产出经文件清单回传
 - `wait` / `timeout_sec`：后台结果收取（background 工具）
 
 ## 执行流程
@@ -149,8 +187,9 @@ delegate({"task": "无关新任务"})
    - `parent_run_id = ctx.run.run_id`（链路上下文）
    - `depth = ctx.run.depth + 1`
    - `signal = ctx.signal`（取消传播）
-   - 输入 = 任务文本（+ 延续历史）+ 透传的文件 parts
-4. 等子 Agent 完成，返回结论 + 产出文件引用作为主 Agent 的 tool result
+   - `workspace = ctx.run.workspace`（共享文件空间，默认透传）
+   - 输入 = 任务文本（+ 延续历史）；文件统一走共享 workspace
+4. 等子 Agent 完成，返回结论 + workspace 快照 diff 的产出文件清单作为主 Agent 的 tool result
 
 ## 子 Agent 状态映射
 

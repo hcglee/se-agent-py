@@ -52,6 +52,9 @@
 - 新增示例 [21_delegation_collab.py](docs/examples/21_delegation_collab.py)：真实模型验证
   会话延续（确认码复述）/ 后台执行（ticketId 立即返回 + 并行任务 + 收取）/
   workspace 文件共享（多模态输入落盘 + 子 Agent 读写产出）/ 异构环境（HTTP workspace 双端读写）
+- 新增示例 [22_org_parallel.py](docs/examples/22_org_parallel.py)：真实模型验证
+  org 并行委派（第 1 轮 fan-out 前后端并行 → join 后联调总结）+ workspace 文件共享
+  （两位下属写 output/api.md / output/page.md，主管直接可读）
 - 文档：15-agent-tool.md（workspace 章节）、17-org.md（文件共享）、19-foreign-agent.md
   （call_fn workspace 契约）、01-model.md（base_url 回退）、README 示例索引、CHANGELOG
 - 验证：pytest 47/47 通过；示例 21 真实模型两次全过；

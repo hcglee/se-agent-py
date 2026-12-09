@@ -90,6 +90,8 @@ print(result["output"])         # 主管最终答复
 第 3 轮主管：联调通过 → 直接输出最终答复
 ```
 
+配套示例：[examples/22_org_parallel.py](./examples/22_org_parallel.py)（并行委派 + workspace 共享，真实模型）。
+
 ## 文件共享（workspace）
 
 org 配置 workspace（`AgentConfig.workspace` 或委派 run 的 `opts.workspace`）后，主管与所有下属在同一空间读写文件：

@@ -43,7 +43,34 @@
 - [20 · 错误体系](./20-errors.md)
 - [22 · 技术内幕（源码讲解）](./22-internals.md)
 - [21 · FAQ 与最佳实践](./21-faq.md)
-- [examples/](./examples/) —— 全部可运行示例脚本
+
+### 示例索引（`docs/examples/`，全部真实模型可运行）
+
+| 示例 | 配套教程 | 演示内容 |
+| --- | --- | --- |
+| [00_hello.py](./examples/00_hello.py) | [00 · 快速开始](./00-quickstart.md) | 最小 Agent：一个会调用工具的完整闭环 |
+| [01_real_model.py](./examples/01_real_model.py) | [01 · create_model](./01-model.md) | 真实模型流式调用（思考框线 + 正文流式） |
+| [02_tool_calling.py](./examples/02_tool_calling.py) | [02 · create_tool / @tool](./02-tool.md) | 工具调用闭环 |
+| [10_tool_decorator.py](./examples/10_tool_decorator.py) | [02 · create_tool / @tool](./02-tool.md) | @tool 装饰器自动派生 schema |
+| [03_events_stream.py](./examples/03_events_stream.py) | [04 · 事件流](./04-events.md) | isinstance 事件收窄、EventBus、TraceRecorder |
+| [11_run_control.py](./examples/11_run_control.py) | [05 · 运行控制](./05-control.md) | vars 变量替换 / inject 插话 / abort 取消 / interrupt 暂停 |
+| [12_tool_permission.py](./examples/12_tool_permission.py) | [06 · 审批](./06-approval.md) | approve / modify / deny 三种工具裁决 |
+| [04_memory_chat.py](./examples/04_memory_chat.py) | [07 · 记忆](./07-memory.md) | MemoryMiddleware 同 session 记忆与隔离 |
+| [05_middleware_retry.py](./examples/05_middleware_retry.py) | [08 · 中间件](./08-middleware.md) | 日志与重试中间件 |
+| [13_skills_demo.py](./examples/13_skills_demo.py) | [09 · 技能](./09-skills.md) | load_skill 自动注册、指示注入后严格遵循 |
+| [20_mcp_demo.py](./examples/20_mcp_demo.py) | [10 · MCP](./10-mcp.md) | create_mcp_tools 接入 MCP server 工具 |
+| [06_structured_output.py](./examples/06_structured_output.py) | [11 · 结构化输出](./11-structured-output.md) | RunOptions.schema + 强制结构化工具 |
+| [14_persistence_demo.py](./examples/14_persistence_demo.py) | [12 · 持久化](./12-persistence.md) | JsonFileStore 落盘、ctx.suspend 挂起、resume_run 恢复 |
+| [15_observability_demo.py](./examples/15_observability_demo.py) | [13 · 可观测性](./13-observability.md) | EventBus 类订阅、指标收集、Trace 导出 |
+| [16_strategy_demo.py](./examples/16_strategy_demo.py) | [14 · 编排策略](./14-strategy.md) | 自定义策略 / PlanExecute / on_max_steps=force_answer |
+| [17_agent_tool_demo.py](./examples/17_agent_tool_demo.py) | [15 · 子 Agent](./15-agent-tool.md) | create_agent_tool 委派嵌套 |
+| [07_team.py](./examples/07_team.py) | [16 · Team](./16-team.md) | 3 个 Agent 轮流发言 |
+| [08_org.py](./examples/08_org.py) | [17 · Org](./17-org.md) | 主管 @委派并汇总 |
+| [09_superagent.py](./examples/09_superagent.py) | [18 · SuperAgent](./18-superagent.md) | trigger → Router → Worker → on_reply |
+| [18_foreign_agent_demo.py](./examples/18_foreign_agent_demo.py) | [19 · Foreign Agent](./19-foreign-agent.md) | 本地 HTTP stub + create_foreign_agent + 委派 |
+| [19_error_handling_demo.py](./examples/19_error_handling_demo.py) | [20 · 错误体系](./20-errors.md) | 结构化错误摘要 / retryable 启发 / 重试恢复 |
+
+运行方式：`PYTHONPATH=项目根 python3 docs/examples/XX_*.py`（需要 `SE_API_KEY` / `SE_MODEL` 环境变量，见 [00 · 快速开始](./00-quickstart.md)）。
 
 ## 一图速览
 

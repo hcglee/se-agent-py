@@ -145,7 +145,9 @@ class ToolExecutor:
         call_id = getattr(call, "id", None) or (call.get("id") if isinstance(call, dict) else "")
         tool = self._registry.get(name)
 
-        denied = await self._check_permission(call, tool, ctx)
+        # 统一 ToolContext 形态：permission 与 execute 收到的 ctx 结构一致（.run / .signal / .suspend）
+        tool_ctx = _make_tool_ctx(ctx, call)
+        denied = await self._check_permission(call, tool, tool_ctx)
         if denied is not None:
             self._emit({"type": "tool_call_started", "step": step, "call": call})
             self._emit({"type": "tool_call_completed", "step": step, "result": denied})
@@ -155,7 +157,7 @@ class ToolExecutor:
 
         # 后台竞速分流
         if tool and getattr(tool, "background", None) and self._opts.get("backgroundEnabled"):
-            return await self._race_background(tool, call, ctx, step)
+            return await self._race_background(tool, call, tool_ctx, step)
 
         try:
             if tool is None:
@@ -341,12 +343,18 @@ def _signal_aborted(signal: Any) -> bool:
 
 
 def _make_tool_ctx(run_ctx: Any, call: Any) -> Any:
+    # 已是 ToolContext 形态（测试直调/上层已包装）则透传，避免双层嵌套
+    if run_ctx is not None and hasattr(run_ctx, "run"):
+        return run_ctx
     call_id = getattr(call, "id", None) or (call.get("id") if isinstance(call, dict) else "")
 
-    async def _suspend(payload: Any = None, opts: Any = None) -> Any:
-        merged = {"id": call_id, "payload": payload}
-        if opts:
-            merged.update(opts if isinstance(opts, dict) else {})
+    async def _suspend(payload: Any = None, opts: Any = None, **kwargs: Any) -> Any:
+        merged: Dict[str, Any] = {"id": call_id, "payload": payload}
+        if isinstance(opts, dict):
+            merged.update(opts)
+        elif opts:
+            merged["persist"] = bool(opts)
+        merged.update(kwargs)  # 兼容 suspend(payload, persist=True) 关键字风格
         return await run_ctx.suspend(merged)
 
     class _Ctx:

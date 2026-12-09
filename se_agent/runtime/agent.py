@@ -32,6 +32,11 @@ class SEAgent:
         self._session_queues: Dict[str, Any] = {}
 
         middleware = list(config.middleware or [])
+        # skills 配置糖：等价于显式挂 SkillMiddleware(skills)（自动注册 load_skill + 注入技能指南）
+        if getattr(config, "skills", None):
+            from ..middleware.skill_middleware import SkillMiddleware
+            if not any(isinstance(m, SkillMiddleware) for m in middleware):
+                middleware.insert(0, SkillMiddleware(list(config.skills)))
         from ..middleware.background_task_middleware import BackgroundTaskMiddleware
 
         self._bg = next((m for m in middleware if isinstance(m, BackgroundTaskMiddleware)), None)
@@ -41,7 +46,8 @@ class SEAgent:
             self._registry.register(t)
         for m in middleware:
             for t in getattr(m, "tools", None) or []:
-                if not self._registry.has(t.name):
+                name = t.get("name") if isinstance(t, dict) else t.name
+                if not self._registry.has(name):
                     self._registry.register(t)
 
         logger = config.logger or ConsoleLogger()

@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Callable, Optional
 import uuid
 
-from ..core.types.run import AnyAgent
+from ..core.types.run import AgentRunResult, AnyAgent
 
 
 def create_foreign_agent(
@@ -45,7 +45,14 @@ def create_foreign_agent(
             pass
 
         def __await__(self):
-            return self._future.__await__()
+            # await 契约与 SEAgent 一致：产出 AgentRunResult（create_agent_tool 等
+            # 消费方读取 status / output），而非 call_fn 的裸返回值
+            async def _wait():
+                out = await self._future
+                output = out if isinstance(out, str) else str(getattr(out, "output", out))
+                return AgentRunResult(run_id=self.run_id, status="completed", steps=1, output=output)
+
+            return _wait().__await__()
 
         def __aiter__(self):
             return self._iter()

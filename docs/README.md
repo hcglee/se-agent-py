@@ -38,6 +38,7 @@
 - [17 · Org —— 主管委派](./17-org.md)
 - [18 · SuperAgent —— 事件驱动常驻调度](./18-superagent.md)
 - [19 · Foreign Agent —— 远程 Agent](./19-foreign-agent.md)
+- [23 · Workspace —— 多 Agent 共享文件空间](./23-workspace.md)
 
 ### 附录
 - [20 · 错误体系](./20-errors.md)
@@ -69,8 +70,8 @@
 | [09_superagent.py](./examples/09_superagent.py) | [18 · SuperAgent](./18-superagent.md) | trigger → Router → Worker → on_reply |
 | [18_foreign_agent_demo.py](./examples/18_foreign_agent_demo.py) | [19 · Foreign Agent](./19-foreign-agent.md) | 本地 HTTP stub + create_foreign_agent + 委派 |
 | [19_error_handling_demo.py](./examples/19_error_handling_demo.py) | [20 · 错误体系](./20-errors.md) | 结构化错误摘要 / retryable 启发 / 重试恢复 |
-| [21_delegation_collab.py](./examples/21_delegation_collab.py) | [15 · 子 Agent](./15-agent-tool.md) | 委派协作增强：会话延续 / 后台执行 / workspace 文件共享（含异构环境） |
-| [22_org_parallel.py](./examples/22_org_parallel.py) | [17 · Org](./17-org.md) | org 并行委派（fan-out/join）+ workspace 文件共享 |
+| [21_delegation_collab.py](./examples/21_delegation_collab.py) | [15 · 子 Agent](./15-agent-tool.md) / [23 · Workspace](./23-workspace.md) | 委派协作增强：会话延续 / 后台执行 / workspace 文件共享（含异构环境） |
+| [22_org_parallel.py](./examples/22_org_parallel.py) | [17 · Org](./17-org.md) / [23 · Workspace](./23-workspace.md) | org 并行委派（fan-out/join）+ workspace 文件共享 |
 
 运行方式：`PYTHONPATH=项目根 python3 docs/examples/XX_*.py`（需要 `SE_API_KEY` / `SE_MODEL` 环境变量，见 [00 · 快速开始](./00-quickstart.md)）。
 

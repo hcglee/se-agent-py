@@ -56,7 +56,9 @@
   org 并行委派（第 1 轮 fan-out 前后端并行 → join 后联调总结）+ workspace 文件共享
   （两位下属写 output/api.md / output/page.md，主管直接可读）
 - 文档：15-agent-tool.md（workspace 章节）、17-org.md（文件共享）、19-foreign-agent.md
-  （call_fn workspace 契约）、01-model.md（base_url 回退）、README 示例索引、CHANGELOG
+  （call_fn workspace 契约）、**23-workspace.md（新增独立章节：空间概念 / API /
+  异构环境 / 与委派·团队·组织的关系 / API 速查）**、01-model.md（base_url 回退）、
+  README 示例索引、CHANGELOG
 - 验证：pytest 47/47 通过；示例 21 真实模型两次全过；
   org 并行委派真实模型验证（第 1 轮并行委派 2 成员 → 汇报齐全后联调）；07/08/17 既有示例无回归
 

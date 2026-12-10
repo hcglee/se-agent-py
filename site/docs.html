@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="docs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>教程文档 · se-agent-py</title>
+<meta name="description" content="se-agent-py 文档：快速开始、模型接入、工具、事件、控制、审批、记忆、中间件、技能、MCP、结构化输出、持久化、可观测、策略、多 Agent 协作、错误体系、FAQ、技术内幕。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232456d6'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='14' font-weight='700' fill='%23fff' text-anchor='middle'%3Ese%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./assets/style.css">
+<style>
+  /* 运行时 markdown 渲染的补充样式（docs 内容来自 ../docs/*.md，单一来源同步） */
+  article.chap p code, article.chap li code, article.chap td code, article.chap h3 code, article.chap h4 code {
+    font-family: var(--mono); font-size: 12.5px; color: var(--brand);
+    background: rgba(36,86,214,.06); border: 1px solid rgba(36,86,214,.14);
+    border-radius: 5px; padding: 1px 5px;
+  }
+  article.chap table { border-collapse: collapse; width: 100%; margin: 14px 0; font-size: 13.2px; }
+  article.chap th, article.chap td { border: 1px solid var(--hair); padding: 7px 11px; text-align: left; color: var(--dim); vertical-align: top; }
+  article.chap th { background: rgba(36,86,214,.05); color: var(--text); font-weight: 600; font-size: 12.8px; }
+  article.chap td.first, article.chap th:first-child { color: var(--text); }
+  article.chap blockquote { border-left: 3px solid var(--brand); background: rgba(36,86,214,.04); border-radius: 0 8px 8px 0; padding: 8px 16px; margin: 14px 0; color: var(--dim); font-size: 13.8px; }
+  article.chap blockquote p { margin: 6px 0; }
+  article.chap hr { border: none; border-top: 1px solid var(--hair); margin: 22px 0; }
+  article.chap pre { background: #0d1526; color: #c9d6f2; border-radius: 12px; padding: 16px 20px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.85; }
+  article.chap pre code { background: none; border: none; padding: 0; color: inherit; font-size: inherit; }
+  article.chap a { color: var(--brand); text-decoration: none; border-bottom: 1px solid rgba(36,86,214,.3); }
+  .doc-load-note { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+</style>
+</head>
+<body class="docs">
+<nav class="topbar">
+  <div class="wrap">
+    <a class="logo" href="./index.html">
+      <span class="mark">se</span><span class="name">se-agent-py</span>
+    </a>
+    <span class="ver" style="font-family:var(--mono);font-size:11px;color:var(--brand);border:1px solid rgba(36,86,214,.35);border-radius:99px;padding:1px 9px;background:rgba(36,86,214,.05);">稳定版 · v1.0</span>
+    <div class="links">
+      <a href="./index.html">官网</a>
+      <a href="#ch00">入门</a>
+      <a href="#ch15">多 Agent</a>
+      <a href="#ch22">内幕</a>
+      <a href="#ch21">FAQ</a>
+    </div>
+    <a class="gh" href="https://github.com/hcglee/se-agent-py" target="_blank" rel="noopener">★ GitHub</a>
+  </div>
+</nav>
+<div class="doc-shell">
+  <aside class="doc-side" id="doc-side">
+    <div class="ds-cap">入门</div>
+    <a class="ch" href="#ch00"><span class="n">00</span> 快速开始</a>
+    <div class="ds-cap">基础三件</div>
+    <a class="ch" href="#ch01"><span class="n">01</span> create_model 模型接入</a>
+    <a class="ch" href="#ch02"><span class="n">02</span> create_tool / @tool 工具</a>
+    <a class="ch" href="#ch03"><span class="n">03</span> SEAgent 主入口</a>
+    <div class="ds-cap">事件与控制</div>
+    <a class="ch" href="#ch04"><span class="n">04</span> 事件体系（23 类）</a>
+    <a class="ch" href="#ch05"><span class="n">05</span> 主循环控制</a>
+    <a class="ch" href="#ch06"><span class="n">06</span> 审批（HITL）</a>
+    <div class="ds-cap">记忆与扩展</div>
+    <a class="ch" href="#ch07"><span class="n">07</span> Memory</a>
+    <a class="ch" href="#ch08"><span class="n">08</span> Middleware</a>
+    <a class="ch" href="#ch09"><span class="n">09</span> Skills</a>
+    <a class="ch" href="#ch10"><span class="n">10</span> MCP</a>
+    <div class="ds-cap">高级</div>
+    <a class="ch" href="#ch11"><span class="n">11</span> 结构化输出</a>
+    <a class="ch" href="#ch12"><span class="n">12</span> 持久化</a>
+    <a class="ch" href="#ch13"><span class="n">13</span> 可观测性</a>
+    <a class="ch" href="#ch14"><span class="n">14</span> 编排策略</a>
+    <div class="ds-cap">多 Agent 协作</div>
+    <a class="ch" href="#ch15"><span class="n">15</span> 子 Agent 嵌套</a>
+    <a class="ch" href="#ch16"><span class="n">16</span> Team 团队会议</a>
+    <a class="ch" href="#ch17"><span class="n">17</span> Org 主管委派</a>
+    <a class="ch" href="#ch18"><span class="n">18</span> SuperAgent</a>
+    <a class="ch" href="#ch19"><span class="n">19</span> Foreign Agent</a>
+    <div class="ds-cap">附录</div>
+    <a class="ch" href="#ch20"><span class="n">20</span> 错误体系</a>
+    <a class="ch" href="#ch22"><span class="n">22</span> 技术内幕</a>
+    <a class="ch" href="#ch21"><span class="n">21</span> FAQ 与最佳实践</a>
+    <div class="ver-note"><b>v1.0</b>——本文档内容由 <b>docs/*.md</b> 运行时加载渲染（与仓库文档单一来源同步），所有代码可在仓库 <b>docs/examples/</b>（23 个可运行示例）逐条对照，示例全部真实模型可运行。</div>
+  </aside>
+  <main class="doc-body">
+    <div class="doc-inner">
+      <div class="crumb">se-agent-py 文档 <b>/ 教程</b></div>
+      <h1 class="doc-title">se-agent-py 教程文档</h1>
+      <p class="doc-lead">从第一个 Agent 到多 Agent 协作与技术内幕。每章末尾标注了对应的可运行示例（<code>docs/examples/00_hello.py … 22_org_parallel.py</code>），建议边读边跑。</p>
+      <p class="doc-load-note" id="load-note">正在加载文档章节…</p>
+      <!-- 章节内容由 ./assets/docs.js 从 ../docs/*.md 运行时加载渲染 -->
+      <article class="chap" id="ch00" data-src="../docs/00-quickstart.md"></article>
+      <article class="chap" id="ch01" data-src="../docs/01-model.md"></article>
+      <article class="chap" id="ch02" data-src="../docs/02-tool.md"></article>
+      <article class="chap" id="ch03" data-src="../docs/03-agent.md"></article>
+      <article class="chap" id="ch04" data-src="../docs/04-events.md"></article>
+      <article class="chap" id="ch05" data-src="../docs/05-control.md"></article>
+      <article class="chap" id="ch06" data-src="../docs/06-approval.md"></article>
+      <article class="chap" id="ch07" data-src="../docs/07-memory.md"></article>
+      <article class="chap" id="ch08" data-src="../docs/08-middleware.md"></article>
+      <article class="chap" id="ch09" data-src="../docs/09-skills.md"></article>
+      <article class="chap" id="ch10" data-src="../docs/10-mcp.md"></article>
+      <article class="chap" id="ch11" data-src="../docs/11-structured-output.md"></article>
+      <article class="chap" id="ch12" data-src="../docs/12-persistence.md"></article>
+      <article class="chap" id="ch13" data-src="../docs/13-observability.md"></article>
+      <article class="chap" id="ch14" data-src="../docs/14-strategy.md"></article>
+      <article class="chap" id="ch15" data-src="../docs/15-agent-tool.md"></article>
+      <article class="chap" id="ch16" data-src="../docs/16-team.md"></article>
+      <article class="chap" id="ch17" data-src="../docs/17-org.md"></article>
+      <article class="chap" id="ch18" data-src="../docs/18-superagent.md"></article>
+      <article class="chap" id="ch19" data-src="../docs/19-foreign-agent.md"></article>
+      <article class="chap" id="ch20" data-src="../docs/20-errors.md"></article>
+      <article class="chap" id="ch21" data-src="../docs/21-faq.md"></article>
+      <article class="chap" id="ch22" data-src="../docs/22-internals.md"></article>
+    </div>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div class="fine"><a class="logo" href="./index.html"><span class="mark">se</span><span class="name">se-agent-py</span></a></div>
+    <div class="fine"><span>MIT License</span><a href="./index.html">官网</a><a href="https://github.com/hcglee/se-agent-py" target="_blank" rel="noopener">GitHub ↗</a></div>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="./assets/docs.js"></script>
+<script src="./assets/main.js"></script>
+</body>
+</html>

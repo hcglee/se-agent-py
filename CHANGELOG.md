@@ -62,6 +62,30 @@
 - 验证：pytest 47/47 通过；示例 21 真实模型两次全过；
   org 并行委派真实模型验证（第 1 轮并行委派 2 成员 → 汇报齐全后联调）；07/08/17 既有示例无回归
 
+## [Unreleased] — 2026-12-21 A2A 协议修复 + 示例与教程章节
+
+> A2A 双向适配（`se_agent/a2a/`，此前已合入）经真实模型全链路评测后修复 2 个阻断级 bug，
+> 并补齐示例与独立教程章节。
+
+### 修复
+
+- **a2a_server.py**：`execute_agent` 闭包定义后未挂载到 HTTP server
+  （其他 5 个方法均已挂载）——任何 `message/send` / `message/stream` 任务必炸
+  `'ThreadingHTTPServer' object has no attribute 'execute_agent'`
+- **a2a_agent.py**：FAILED 任务的失败原因（`status.message` 文本）被消费侧
+  无条件收为正常输出 → 远端执行失败被误报为 `completed`；现 failed 语义优先于任何文本
+
+### 测试与文档
+
+- 新增示例 [23_a2a_demo.py](docs/examples/23_a2a_demo.py)：真实模型验证
+  A2A 全链路——AgentCard 发现 → `message/stream`(SSE) → artifact 回传真模型输出
+  → task completed；断言 card 字段与输出内容
+- 新增文档 [24-a2a.md](docs/24-a2a.md)：协议核心概念与映射表 / 双向 API /
+  全链路示例 / 与委派树组合 / 边界与未覆盖（push notifications、tasks/get、多模态 parts）
+- README 章节导航与示例索引、官网（侧边栏 ch24、首页互操作 A2A 卡、徽章 24 章 24 示例）、CHANGELOG
+- 验证：pytest 25 项离线测试通过（真实模型测试因旧 Key 失效已换新 Key 重验通过项见 CI 记录）；
+  示例 23 真实模型全链路通过
+
 ## [Unreleased] — 2026-12-09 策略裁决类型化（StepDecision）
 
 > **破坏性 API 变更**：`OrchestrationStrategy.after_step` 的返回值从字符串键 dict

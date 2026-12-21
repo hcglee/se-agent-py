@@ -386,6 +386,7 @@ def serve_a2a(options: Dict[str, Any]) -> A2aServer:
     httpd.cancel_task = cancel_task  # type: ignore[attr-defined]
     httpd.build_task_snapshot = build_task_snapshot  # type: ignore[attr-defined]
     httpd.spawn_task = spawn_task  # type: ignore[attr-defined]
+    httpd.execute_agent = execute_agent  # type: ignore[attr-defined]
 
     server_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     server_thread.start()

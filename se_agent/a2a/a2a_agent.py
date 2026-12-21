@@ -156,11 +156,11 @@ def create_a2a_agent(options: Dict[str, Any]) -> Any:
 
                 if self._aborted:
                     raise SEError(f"远端 A2A agent {agent_name} 的任务被取消")
+                if seen_final == "failed":
+                    raise SEError(f"远端 A2A agent {agent_name} 执行失败")
                 if not output:
                     if seen_final == "canceled":
                         raise SEError(f"远端 A2A agent {agent_name} 的任务被取消")
-                    if seen_final == "failed":
-                        raise SEError(f"远端 A2A agent {agent_name} 执行失败")
                     raise SEError(f"远端 A2A agent {agent_name} 未返回任何文本输出")
                 if seen_final == "input-required":
                     output += "\n（远端 agent 要求补充输入，仅返回以上部分结果）"

@@ -27,8 +27,8 @@ def create_mcp_tools(
         description = t.get("description", "")
         parameters = t.get("inputSchema") or {"type": "object", "properties": {}}
 
-        async def execute(args: dict, ctx: Any = None) -> Any:
-            result = await call_fn(name, args)
+        async def execute(args: dict, ctx: Any = None, _name: str = name) -> Any:
+            result = await call_fn(_name, args)
             return result if isinstance(result, str) else str(result)
 
         class _T:

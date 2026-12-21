@@ -40,6 +40,7 @@
 - [19 · Foreign Agent —— 远程 Agent](./19-foreign-agent.md)
 - [23 · Workspace —— 多 Agent 共享文件空间](./23-workspace.md)
 - [24 · A2A —— 与开放世界 agent 互操作的标准协议](./24-a2a.md)
+- [25 · MCP 内幕 —— agent loop 是怎么吃下 MCP 的](./25-mcp-internals.md)
 
 ### 附录
 - [20 · 错误体系](./20-errors.md)
@@ -74,6 +75,7 @@
 | [21_delegation_collab.py](./examples/21_delegation_collab.py) | [15 · 子 Agent](./15-agent-tool.md) / [23 · Workspace](./23-workspace.md) | 委派协作增强：会话延续 / 后台执行 / workspace 文件共享（含异构环境） |
 | [22_org_parallel.py](./examples/22_org_parallel.py) | [17 · Org](./17-org.md) / [23 · Workspace](./23-workspace.md) | org 并行委派（fan-out/join）+ workspace 文件共享 |
 | [23_a2a_demo.py](./examples/23_a2a_demo.py) | [24 · A2A](./24-a2a.md) | A2A 双向适配：serve_a2a 暴露 + create_a2a_agent 消费（真实模型全链路） |
+| [24_mcp_demo.py](./examples/24_mcp_demo.py) + [mcp_demo_server.py](./examples/mcp_demo_server.py) | [25 · MCP 内幕](./25-mcp-internals.md) | MCP 三大能力接入 agent loop：tools 直连 / resources·prompts 桥接（真实模型） |
 
 运行方式：`PYTHONPATH=项目根 python3 docs/examples/XX_*.py`（需要 `SE_API_KEY` / `SE_MODEL` 环境变量，见 [00 · 快速开始](./00-quickstart.md)）。
 

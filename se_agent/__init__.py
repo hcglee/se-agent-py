@@ -134,6 +134,7 @@ from .memory.vector.cosine import cosine_similarity
 from .memory.vector.embedding import hash_embedding
 from .memory.vector.in_memory_store import InMemoryVectorStore
 from .mcp.mcp_tools import create_mcp_tools
+from .mcp.mcp_client import McpClient, McpError, connect_mcp, create_mcp_session_tools
 from .observability.event_bus import EventBusImpl
 from .observability.logger import ConsoleLogger, SilentLogger, silentLogger
 from .observability.trace_recorder import TraceRecorder
@@ -216,7 +217,7 @@ __all__ = [
     "create_tool", "tool", "collect_tools", "create_agent_tool",
     "create_task_tools", "BACKGROUND_TASK_GUIDE", "create_knowledge_search_tool",
     # mcp
-    "create_mcp_tools",
+    "create_mcp_tools", "McpClient", "McpError", "connect_mcp", "create_mcp_session_tools",
     # a2a
     "serve_a2a", "A2aServer", "create_a2a_agent",
     # superagent

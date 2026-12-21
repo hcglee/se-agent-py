@@ -86,6 +86,38 @@
 - 验证：pytest 25 项离线测试通过（真实模型测试因旧 Key 失效已换新 Key 重验通过项见 CI 记录）；
   示例 23 真实模型全链路通过
 
+## [Unreleased] — 2026-12-21 MCP 真实 client + 三大能力接入 agent loop
+
+> 此前 create_mcp_tools 为占位 stub（不含真实 MCP client，且有循环变量闭包 bug）。
+> 本轮升级为真实 stdio JSON-RPC 实现，示例 + 独立教程章节（25-mcp-internals.md）。
+
+### 新增
+
+- **McpClient**（se_agent/mcp/mcp_client.py）：stdio 子进程 + JSON-RPC 2.0，
+  initialize 握手（协议版本协商 / serverInfo / capabilities）→ notifications/initialized；
+  tools/list·tools/call、resources/list·resources/read、prompts/list·prompts/get；
+  isError 业务错误 → McpError（executor 包成 error 工具结果回给模型自行纠正）
+- **connect_mcp(command, env, include_bridge)**：一条龙返回 (client, 工具表)——
+  tools 直接进工具表（inputSchema 与 se-agent parameters 同构零转换）；
+  **resources / prompts 以桥接工具暴露**（mcp_read_resource / mcp_get_prompt，
+  不带参数时返回可用清单，agent 可自主发现）——三大能力全部接入 agent loop
+- **示例** [24_mcp_demo.py](docs/examples/24_mcp_demo.py) + **server 实现**
+  [mcp_demo_server.py](docs/examples/mcp_demo_server.py)（零第三方依赖 stdio
+  JSON-RPC，完整实现 tools/resources/prompts 三大能力）：真实模型全链路——
+  读 resource 指南 → 调 MCP 工具 → 取 prompt 模板，指南约定（注明模拟数据）
+  真实影响模型输出
+- **文档** [25-mcp-internals.md](docs/25-mcp-internals.md)：连接四步路径 /
+  注册策略（tools 直连 vs 桥接的理由）/ 一次调用的完整旅程 / server 信息获取 /
+  鉴权（stdio env 注入 vs HTTP OAuth 2.1）/ API 速查
+- 修复 create_mcp_tools 占位 stub 的闭包 bug（多工具共用 execute 时全部
+  调用最后一个工具名）
+
+### 验证
+
+- 离线：client ↔ server 三大能力 + 桥接工具 + isError 语义全通过
+- 真实模型：示例 24 全链路通过（tool_calls 含 mcp_read_resource / get_weather /
+  mcp_get_prompt，输出含「杭州」且按指南注明「模拟数据」）
+
 ## [Unreleased] — 2026-12-09 策略裁决类型化（StepDecision）
 
 > **破坏性 API 变更**：`OrchestrationStrategy.after_step` 的返回值从字符串键 dict

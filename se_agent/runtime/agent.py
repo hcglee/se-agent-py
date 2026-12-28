@@ -85,6 +85,13 @@ class SEAgent:
             "workspace": getattr(config, "workspace", None),
         }
 
+    @property
+    def commands(self) -> Dict[str, Any]:
+        """斜杠命令目录（前端选择器数据源；run 外可探测，等价 discover_commands(self)）。"""
+        from ..commands import discover_commands
+
+        return discover_commands(list(self._deps["middleware"]))
+
     @staticmethod
     def _default_strategy(config: AgentConfig) -> Any:
         from .strategies.react_strategy import ReActStrategy
@@ -130,6 +137,7 @@ class SEAgent:
             "depth": opts.depth or 0,
             "streamOverride": opts.stream,
             "vars": opts.vars,
+            "commands": opts.commands,
             "context": opts.context,
             "schema": opts.schema,
             "parallelOverride": opts.parallel_tool_calls,

@@ -109,14 +109,22 @@ from .core.types.tool import (
     ToolResultState,
 )
 from .middleware.background_task_middleware import BackgroundTaskMiddleware
+from .middleware.command_middleware import (
+    CommandMiddleware,
+    CommandUsageError,
+    parse_command,
+)
 from .middleware.compaction_middleware import (
     CompactionMiddleware,
     SHRUNK_MARK,
     estimate_tokens_of,
 )
+from .middleware.goal_middleware import GOAL_MARK, GoalMiddleware
+from .commands import COMMAND_LIST_VERSION, discover_commands
 from .middleware.guardrail_middleware import GuardrailMiddleware
 from .middleware.inject import (
     append_to_system,
+    append_unique_to_system,
     inject_after_system,
     once_per_run,
 )
@@ -196,7 +204,8 @@ __all__ = [
     "MemoryMiddleware", "SkillMiddleware", "BackgroundTaskMiddleware", "TodoMiddleware",
     "KnowledgeMiddleware", "StructuredOutputMiddleware", "STRUCTURED_TOOL",
     "GuardrailMiddleware", "CompactionMiddleware", "estimate_tokens_of", "SHRUNK_MARK",
-    "RetryMiddleware", "append_to_system", "inject_after_system", "once_per_run",
+    "RetryMiddleware", "append_to_system", "append_unique_to_system", "inject_after_system", "once_per_run",
+    "CommandMiddleware", "CommandUsageError", "parse_command", "GoalMiddleware", "GOAL_MARK",
     # observability
     "EventBus", "EventBusImpl", "Logger", "ConsoleLogger", "SilentLogger", "silentLogger", "TraceRecorder",
     # persistence

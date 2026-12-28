@@ -21,6 +21,19 @@ def append_to_system(request: Any, text: str) -> Any:
     return request
 
 
+def append_unique_to_system(request: Any, text: str, marker: Optional[str] = None) -> Any:
+    """幂等版 append_to_system：以 marker（默认取 text 首行前 32 字符）判重，已存在则跳过。
+
+    重试型中间件（Retry）重复执行内层、或同源多次注入时，避免 system 出现重复段落。
+    """
+    marker = marker or text.split("\n", 1)[0][:32]
+    messages: List[ChatMessage] = list(request.messages)
+    idx = next((i for i, m in enumerate(messages) if m.role == "system"), -1)
+    if idx >= 0 and isinstance(messages[idx].content, str) and marker in messages[idx].content:
+        return request
+    return append_to_system(request, text)
+
+
 def once_per_run(run_id: str, last: dict) -> bool:
     """一次性注入守卫：同一 run 只注入一次。"""
     if last.get("run_id") == run_id:

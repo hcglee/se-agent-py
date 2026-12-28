@@ -157,6 +157,7 @@ class RunOptions(BaseModel):
     depth: Optional[int] = 0
     stream: Optional[bool] = None
     vars: Optional[Dict[str, str]] = None
+    commands: Optional[List[Any]] = None  # 斜杠命令通道（消息协议）："/goal xxx" 字符串或 {"name","args"}
     context: Optional[Dict[str, Any]] = None
     parallel_tool_calls: Optional[bool] = None
     provider_options: Optional[Dict[str, Any]] = None

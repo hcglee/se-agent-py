@@ -400,14 +400,27 @@ class RunEngine:
         scope: Any = type("RunScope", (), {})()
         scope.run = self.ctx
         scope.input = self.init.get("input")
+        scope.commands = self.init.get("commands")  # API 式命令通道（RunOptions.commands）
+        scope.middlewares = self.middleware_chain  # 路由发现：链上声明 command_routes 的中间件接管对应命令
         scope.warnings = self.warnings
         scope.result = None
         scope.messages = None
         scope.error = None
 
         async def dispatch(i: int, patch: Optional[dict] = None) -> None:
-            if patch and patch.get("result") is not None:
-                scope.result = patch["result"]
+            if patch:
+                if patch.get("result") is not None:
+                    scope.result = patch["result"]
+                if patch.get("input") is not None:
+                    # on_run 中间件改写输入（如命令层剥除斜杠行）：begin 与 workspace 落盘
+                    # 均以 init["input"] 为准（execute 内），两处同步更新
+                    self.init["input"] = patch["input"]
+                    self.ctx.input = _extract_input(patch["input"])
+                if patch.get("commandMessages"):
+                    # 消息协议：命令作为独立 user 消息进入消息栈（execute 在 begin 前落栈）
+                    merged = list(self.init.get("commandMessages") or [])
+                    merged.extend(patch["commandMessages"])
+                    self.init["commandMessages"] = merged
             if i >= len(self.run_middlewares):
                 scope.result = await self.execute()
                 scope.messages = self._increment
@@ -691,6 +704,9 @@ class RunEngine:
                             self.emit({"type": "custom", "name": "workspace_files_ingested", "payload": {"files": stored}})
                     except Exception as e:  # noqa: BLE001 —— 落盘失败不中断运行
                         self.warnings.append(RunWarning(kind="workspace", message=f"输入文件落 workspace 失败：{e}", error=str(e)))
+                # 消息协议：斜杠命令作为独立 user 消息先于任务消息落栈（模型全程可见，随记忆落盘）
+                for cmd_text in self.init.get("commandMessages") or []:
+                    self.state.messages.append(ChatMessage(role="user", content=cmd_text))
                 # 增量起点记在 begin 前：user 输入属于真实对话轮次，必须进记忆（system 在收尾时滤除）
                 start_index = len(self.state.messages)
                 await self.deps["strategy"].begin(self.sctx, self.init.get("input"))
